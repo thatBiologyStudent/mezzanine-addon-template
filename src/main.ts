@@ -83,6 +83,16 @@ async function main(): Promise<void> {
   app.append(header);
   await mz.ui.setTitle('Name generator');
 
+  // API v2 feature-detect: on hosts with apiVersion >= 2 the addon could pick
+  // a text connection explicitly or use tools; on v1 hosts it degrades to the
+  // default connection (which is what the plain call below already does).
+  if (mz.supports(2)) {
+    void mz.llm
+      .connections()
+      .then((connections) => console.log('Text connections (API v2):', connections.map((c) => c.name)))
+      .catch(() => undefined);
+  }
+
   // ---- Controls ------------------------------------------------------------
   const genreSelect = inputElement(document.createElement('select'));
   for (const genre of GENRES) {

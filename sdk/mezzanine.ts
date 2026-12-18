@@ -12,7 +12,7 @@
  * structured-cloneable JSON; images cross as base64 data URLs.
  */
 
-export const SDK_VERSION = 'mezzanine-sdk/1.0.0';
+export const SDK_VERSION = 'mezzanine-sdk/1.1.0';
 
 export type ErrorCode =
   | 'unknown_method'
@@ -85,9 +85,130 @@ export interface ChatMessage {
   content: string;
 }
 
+// ---------------------------------------------------------------------------
+// API v2 types (hosts with apiVersion >= 2).
+// ---------------------------------------------------------------------------
+
+/** A content part of a v2 user message. */
+export type LLMPart = { type: 'text'; text: string } | { type: 'image'; dataUrl: string };
+
+/** A tool call the model asked for, or one you hand back in an assistant message. */
+export interface ToolCall {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+}
+
+/** The result of a tool call, handed back to the model in a `role: 'tool'` message. */
+export interface ToolResult {
+  callId: string;
+  name: string;
+  content: string;
+  /** Data URLs of images the tool produced (png/jpeg/webp/gif, max 20 MB each). */
+  images?: string[];
+  isError?: boolean;
+}
+
+/**
+ * A chat message. The v1 shapes (`content` string) and the v2 shapes (user
+ * parts, assistant `toolCalls`, `role: 'tool'` results) both work; a call
+ * routes to the v2 path when any v2 field or shape is present.
+ */
+export type LLMMessage =
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string | LLMPart[] }
+  | { role: 'assistant'; content: string; toolCalls?: ToolCall[] }
+  | { role: 'tool'; results: ToolResult[] };
+
+/** A tool the model may call. `parameters` is a JSON schema object. */
+export interface ToolDef {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+/** One of the user's text connections — names only, never URLs or keys. */
+export interface TextConnection {
+  id: string;
+  name: string;
+  preset: string;
+  /** The connection the host picks by default for task 'creation'. */
+  isDefault: boolean;
+}
+
+export interface TextModel {
+  id: string;
+  name?: string;
+  /** Context window in tokens, when the provider reports it. */
+  contextLength?: number;
+}
+
+/** What an image connection's backend can do. */
+export interface ImageCapabilities {
+  img2img: boolean;
+  inpaint: boolean;
+  upscale: boolean;
+  interrogate: boolean;
+  negative: boolean;
+  steps: boolean;
+  samplers: boolean;
+  seed: boolean;
+  denoise: boolean;
+  promptStyle: 'natural' | 'tags';
+  /** Takes an OpenPose skeleton via `images.generate`'s `pose` param. */
+  pose?: boolean;
+}
+
+/** One of the user's image connections — names only, never URLs or keys. */
+export interface ImageConnection {
+  id: string;
+  name: string;
+  backend: string;
+  capabilities: ImageCapabilities;
+  /** The connection behind the app's normal image profile. */
+  isDefault: boolean;
+}
+
+/** Provider-published defaults for a model. */
+export interface ProviderDefaults {
+  steps?: number;
+  cfg?: number;
+  sampler?: string;
+  maxSteps?: number;
+  maxCfg?: number;
+}
+
+/** Rich model metadata, when the provider exposes it. */
+export interface ImageModelInfo {
+  id: string;
+  name?: string;
+  slots?: ('generate' | 'edit' | 'upscale')[];
+  inpaint?: boolean;
+  resolutions?: string[];
+  upscaleFactor?: { min: number; max: number };
+  fixedFactor?: number;
+  price?: number;
+  params?: string[];
+  maxImages?: number;
+  maxInputImages?: number;
+  defaults?: ProviderDefaults;
+  aspectParam?: boolean;
+  aspectRatios?: string[];
+}
+
+/** One generated image. */
+export interface GeneratedImage {
+  dataUrl: string;
+  mime: string;
+  seed?: number;
+}
+
 export interface LlmChatParams {
-  /** 1–200 messages, 400k characters total. */
-  messages: ChatMessage[];
+  /**
+   * 1–200 messages, at most 400,000 characters of text in total (image data
+   * does not count). V1 shapes or the v2 shapes — see LLMMessage.
+   */
+  messages: (ChatMessage | LLMMessage)[];
   /** 1–16384. */
   maxTokens?: number;
   /** 0–2. */
@@ -96,11 +217,30 @@ export interface LlmChatParams {
   stream?: boolean;
   /** Which of the user's text connections to use. */
   task?: 'creation' | 'utility';
+  /** v2: run on this connection (see llm.connections). */
+  connectionId?: string;
+  /** v2: run this model. */
+  model?: string;
+  /** v2: a system prompt (system-role messages are folded in as well). */
+  system?: string;
+  /** v2: tools the model may call (max 64, 100 KB of JSON in total). */
+  tools?: ToolDef[];
+  /** v2: 'auto' (default), 'none' or 'required'. */
+  toolChoice?: 'auto' | 'none' | 'required';
 }
 
 export interface LlmChatResult {
   text: string;
   finishReason?: string;
+  /** v2: the tool calls the model asked for (absent on the v1 path). */
+  toolCalls?: ToolCall[];
+  /** v2: token usage, when the provider reports it. */
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    reasoning_tokens?: number;
+    cached_tokens?: number;
+  };
 }
 
 export interface ImageGenerateParams {
@@ -111,11 +251,92 @@ export interface ImageGenerateParams {
   /** 256–2048, default 1024. */
   width?: number;
   height?: number;
+  /** v2 fields — any of them routes the call through the full image engine. */
+  connectionId?: string;
+  model?: string;
+  /** 1–200. */
+  steps?: number;
+  /** 0–50. */
+  cfg?: number;
+  sampler?: string;
+  /** -1 (random) to 2147483647. */
+  seed?: number;
+  /** 1–8 images. */
+  count?: number;
+  /** v2: an OpenPose skeleton data URL (backends with capabilities.pose). */
+  pose?: string;
 }
 
 export interface ImageGenerateResult {
   dataUrl: string;
   mime: string;
+  /** Every generated image; the v1 path returns exactly one. */
+  images: GeneratedImage[];
+}
+
+export interface ImageEditParams {
+  connectionId?: string;
+  model?: string;
+  /** png, jpeg or webp data URL, max 20 MB decoded. */
+  image: string;
+  /** 0–1, how much to change the image. Required. */
+  denoise: number;
+  /** Inpaint mask (white = repaint); needs capabilities.inpaint. */
+  mask?: string;
+  /** Reference mode: image is a reference, not a canvas. */
+  reference?: boolean;
+  /** Up to 8 extra reference images. */
+  references?: string[];
+  /** 1–4000 characters. */
+  prompt: string;
+  negativePrompt?: string;
+  width?: number;
+  height?: number;
+  steps?: number;
+  cfg?: number;
+  sampler?: string;
+  seed?: number;
+  count?: number;
+}
+
+export interface ImageEditResult {
+  images: GeneratedImage[];
+}
+
+export interface ImageUpscaleParams {
+  connectionId?: string;
+  model?: string;
+  /** png, jpeg or webp data URL, max 20 MB decoded. */
+  image: string;
+  /** 1–8. */
+  scale: number;
+}
+
+export interface ImageUpscaleResult {
+  dataUrl: string;
+  mime: string;
+  seed?: number;
+}
+
+export interface ImageInterrogateParams {
+  connectionId?: string;
+  /** png, jpeg or webp data URL, max 20 MB decoded. */
+  image: string;
+}
+
+export interface ImageInterrogateResult {
+  text: string;
+}
+
+export interface BlobMeta {
+  key: string;
+  size: number;
+  mime: string;
+  updatedAt: number;
+}
+
+export interface BlobGetResult extends BlobMeta {
+  dataUrl: string;
 }
 
 export interface CardSummary {
@@ -226,9 +447,13 @@ export interface Mezzanine {
   readonly permissions: string[];
   /** The sites the user granted (checked by net.fetch). */
   readonly network: string[];
+  /** The host's API version: 2 on current Mezzanine, 1 on older hosts. */
   readonly apiVersion: number;
   /** True when running against the mock host (outside Mezzanine). */
   readonly isStandalone: boolean;
+
+  /** True when the host's API version is at least `version` — feature-detect v2 calls. */
+  supports(version: number): boolean;
 
   /** Why the host opened the addon, or null when opened plainly. */
   context(): Promise<AddonContext | null>;
@@ -254,9 +479,53 @@ export interface Mezzanine {
         signal?: AbortSignal;
       }
     ): Promise<LlmChatResult>;
+    /** v2: the user's text connections (names only, never URLs or keys). */
+    connections(): Promise<TextConnection[]>;
+    /** v2: the models of one text connection. */
+    models(connectionId: string): Promise<TextModel[]>;
   };
   images: {
-    generate(params: ImageGenerateParams & { signal?: AbortSignal }): Promise<ImageGenerateResult>;
+    generate(
+      params: ImageGenerateParams & {
+        signal?: AbortSignal;
+        /** v2 engine calls: progress ticks (throttled by the host to ~4/s). */
+        onProgress?: (fraction: number, preview?: string) => void;
+      }
+    ): Promise<ImageGenerateResult>;
+    /** v2: the user's image connections with their capabilities. */
+    connections(): Promise<ImageConnection[]>;
+    /** v2: model ids, or rich info when detailed and the backend supports it. */
+    models(params?: { connectionId?: string; detailed?: boolean }): Promise<string[] | ImageModelInfo[]>;
+    /** v2: sampler names ([] when the backend does not list them). */
+    samplers(connectionId?: string): Promise<string[]>;
+    /** v2: upscaler names ([] when the backend does not list them). */
+    upscalers(connectionId?: string): Promise<string[]>;
+    /** v2: provider-published defaults for a model, or null. */
+    modelDefaults(model: string, connectionId?: string): Promise<ProviderDefaults | null>;
+    /** v2: img2img — edit, inpaint (mask) or reference mode. Needs capabilities.img2img. */
+    edit(
+      params: ImageEditParams & {
+        signal?: AbortSignal;
+        onProgress?: (fraction: number, preview?: string) => void;
+      }
+    ): Promise<ImageEditResult>;
+    /** v2: upscale an image. Needs capabilities.upscale. */
+    upscale(
+      params: ImageUpscaleParams & {
+        signal?: AbortSignal;
+        onProgress?: (fraction: number, preview?: string) => void;
+      }
+    ): Promise<ImageUpscaleResult>;
+    /** v2: caption an image. Needs capabilities.interrogate. */
+    interrogate(params: ImageInterrogateParams & { signal?: AbortSignal }): Promise<ImageInterrogateResult>;
+  };
+  /** v2: large binary storage (50 MB per blob, 2 GB per addon). No permission needed. */
+  blobs: {
+    put(key: string, dataUrl: string): Promise<{ size: number }>;
+    get(key: string): Promise<BlobGetResult | null>;
+    remove(key: string): Promise<void>;
+    list(prefix?: string): Promise<BlobMeta[]>;
+    usage(): Promise<{ used: number; quota: number }>;
   };
   storage: {
     get(key: string): Promise<unknown | null>;
@@ -308,6 +577,7 @@ interface PendingCall {
   reject: (err: MezzanineError) => void;
   timer: ReturnType<typeof setTimeout>;
   onDelta?: (delta: string) => void;
+  onProgress?: (fraction: number, preview?: string) => void;
 }
 
 /**
@@ -378,13 +648,28 @@ export async function connect(opts: ConnectOptions = {}): Promise<Mezzanine> {
       if (delta && typeof delta.callId === 'string') {
         pending.get(delta.callId)?.onDelta?.(typeof delta.delta === 'string' ? delta.delta : '');
       }
+    } else if (data.kind === 'event' && data.name === 'images.progress') {
+      const progress = data.data as { callId?: string; fraction?: number; preview?: string } | null;
+      if (progress && typeof progress.callId === 'string') {
+        pending
+          .get(progress.callId)
+          ?.onProgress?.(
+            typeof progress.fraction === 'number' ? progress.fraction : 0,
+            typeof progress.preview === 'string' ? progress.preview : undefined
+          );
+      }
     }
   });
 
   function call(
     method: string,
     params: unknown,
-    options: { timeoutMs?: number; signal?: AbortSignal; onDelta?: (delta: string) => void } = {}
+    options: {
+      timeoutMs?: number;
+      signal?: AbortSignal;
+      onDelta?: (delta: string) => void;
+      onProgress?: (fraction: number, preview?: string) => void;
+    } = {}
   ): Promise<unknown> {
     const id = `c${++seq}-${Math.random().toString(36).slice(2, 10)}`;
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -398,7 +683,7 @@ export async function connect(opts: ConnectOptions = {}): Promise<Mezzanine> {
         pending.delete(id);
         reject(new MezzanineError('failed', `The call "${method}" timed out.`));
       }, timeoutMs);
-      pending.set(id, { resolve, reject, timer, onDelta: options.onDelta });
+      pending.set(id, { resolve, reject, timer, onDelta: options.onDelta, onProgress: options.onProgress });
 
       // Aborting sends call.cancel; the host answers this call with 'cancelled'.
       options.signal?.addEventListener(
@@ -416,12 +701,16 @@ export async function connect(opts: ConnectOptions = {}): Promise<Mezzanine> {
     });
   }
 
+  const apiVersion = typeof welcome.apiVersion === 'number' ? welcome.apiVersion : 1;
+
   const mz: Mezzanine = {
     addonId: String(welcome.addonId ?? ''),
     permissions: Array.isArray(welcome.permissions) ? (welcome.permissions as string[]) : [],
     network: Array.isArray(welcome.network) ? (welcome.network as string[]) : [],
-    apiVersion: typeof welcome.apiVersion === 'number' ? welcome.apiVersion : 1,
+    apiVersion,
     isStandalone: false,
+
+    supports: (version) => apiVersion >= version,
 
     context: () => call('context.get', {}) as Promise<AddonContext | null>,
     done: (result?: unknown) => call('addon.done', result ?? null).then(() => undefined),
@@ -446,10 +735,33 @@ export async function connect(opts: ConnectOptions = {}): Promise<Mezzanine> {
           signal,
           onDelta: params.stream ? onDelta : undefined,
         }) as Promise<LlmChatResult>,
+      connections: () => call('llm.connections', {}) as Promise<TextConnection[]>,
+      models: (connectionId) => call('llm.models', { connectionId }) as Promise<TextModel[]>,
     },
     images: {
-      generate: ({ signal, ...params }) =>
-        call('images.generate', params, { timeoutMs: LONG_TIMEOUT_MS, signal }) as Promise<ImageGenerateResult>,
+      generate: ({ signal, onProgress, ...params }) =>
+        call('images.generate', params, { timeoutMs: LONG_TIMEOUT_MS, signal, onProgress }) as Promise<ImageGenerateResult>,
+      connections: () => call('images.connections', {}) as Promise<ImageConnection[]>,
+      models: (params) => call('images.models', params ?? {}) as Promise<string[] | ImageModelInfo[]>,
+      samplers: (connectionId) =>
+        call('images.samplers', connectionId ? { connectionId } : {}) as Promise<string[]>,
+      upscalers: (connectionId) =>
+        call('images.upscalers', connectionId ? { connectionId } : {}) as Promise<string[]>,
+      modelDefaults: (model, connectionId) =>
+        call('images.modelDefaults', connectionId ? { model, connectionId } : { model }) as Promise<ProviderDefaults | null>,
+      edit: ({ signal, onProgress, ...params }) =>
+        call('images.edit', params, { timeoutMs: LONG_TIMEOUT_MS, signal, onProgress }) as Promise<ImageEditResult>,
+      upscale: ({ signal, onProgress, ...params }) =>
+        call('images.upscale', params, { timeoutMs: LONG_TIMEOUT_MS, signal, onProgress }) as Promise<ImageUpscaleResult>,
+      interrogate: ({ signal, ...params }) =>
+        call('images.interrogate', params, { timeoutMs: LONG_TIMEOUT_MS, signal }) as Promise<ImageInterrogateResult>,
+    },
+    blobs: {
+      put: (key, dataUrl) => call('blobs.put', { key, dataUrl }, { timeoutMs: LONG_TIMEOUT_MS }) as Promise<{ size: number }>,
+      get: (key) => call('blobs.get', { key }, { timeoutMs: LONG_TIMEOUT_MS }) as Promise<BlobGetResult | null>,
+      remove: (key) => call('blobs.remove', { key }).then(() => undefined),
+      list: (prefix) => call('blobs.list', prefix ? { prefix } : {}) as Promise<BlobMeta[]>,
+      usage: () => call('blobs.usage', {}) as Promise<{ used: number; quota: number }>,
     },
     storage: {
       get: (key) => call('storage.get', { key }),

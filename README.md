@@ -17,12 +17,61 @@ To run it inside Mezzanine: **Settings → Addons → Developer**, enter `http:/
 
 ## Project layout
 
-- `sdk/mezzanine.ts` — the SDK: `connect()` plus typed wrappers for every API v1 method. One dependency-free file; copy it into any project.
+- `sdk/mezzanine.ts` — the SDK: `connect()` plus typed wrappers for every API method (v1 and v2). One dependency-free file; copy it into any project.
 - `sdk/mock.ts` — the mock host used standalone.
 - `ui/` — Mezzanine's design tokens and tiny DOM helpers (optional).
 - `src/` — the example app.
 - `manifest.json` — the addon manifest (validated by `npm run check` against the same rules as Mezzanine's Rust validator).
 - `scripts/pack.mjs` — zips `dist/` into `release/<id>-<version>.mzaddon`.
+
+## API v2: tools, image editing, blobs
+
+Hosts with `mz.apiVersion >= 2` (current Mezzanine) add, on top of v1:
+
+- `mz.llm.connections()` / `mz.llm.models(id)` — the user's text connections and
+  models (names only, never keys or URLs), and `llm.chat` fields `connectionId`,
+  `model`, `system`, `tools`, `toolChoice` plus v2 message shapes (image parts,
+  assistant `toolCalls`, tool results) for a full tool loop;
+- the image engine: `mz.images.connections()/models()/samplers()/upscalers()/
+  modelDefaults()`, `images.edit` (img2img, inpaint, reference mode),
+  `images.upscale`, `images.interrogate`, extra `images.generate` fields
+  (`steps`, `cfg`, `sampler`, `seed`, `count`, `pose`) and `onProgress` ticks;
+- `mz.blobs.put/get/remove/list/usage` — large binary storage (50 MB per blob,
+  2 GB per addon, no permission needed).
+
+Tiny tool loop:
+
+```ts
+const result = await mz.llm.chat({
+  messages: [{ role: 'user', content: 'Weather in Paris?' }],
+  tools: [{ name: 'get_weather', description: 'Get weather', parameters: {
+    type: 'object', properties: { city: { type: 'string' } }, required: ['city'],
+  } }],
+});
+for (const call of result.toolCalls ?? []) {
+  const args = call.args as { city: string };
+  const weather = await lookUpWeather(args.city); // your own code
+  await mz.llm.chat({
+    messages: [
+      { role: 'user', content: 'Weather in Paris?' },
+      { role: 'assistant', content: '', toolCalls: [call] },
+      { role: 'tool', results: [{ callId: call.id, name: call.name, content: JSON.stringify(weather) }] },
+    ],
+    tools: [/* same tools */],
+  });
+}
+```
+
+Feature-detect and degrade on older hosts:
+
+```ts
+if (mz.supports(2)) {
+  const connections = await mz.llm.connections();
+  // …use connectionId / tools / images.edit / blobs
+} else {
+  // API v1 host: plain mz.llm.chat / mz.images.generate only
+}
+```
 
 ## Release
 

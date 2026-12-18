@@ -6,19 +6,32 @@
  */
 import type {
   AddonContext,
+  BlobGetResult,
+  BlobMeta,
   CardGetResult,
   CardSummary,
   CardsSaveResult,
   CharacterCard,
   CurrentChat,
   FileOpenResult,
+  GeneratedImage,
+  ImageCapabilities,
+  ImageEditResult,
   ImageGenerateResult,
+  ImageInterrogateResult,
+  ImageModelInfo,
+  ImageUpscaleResult,
+  LLMMessage,
   LlmChatResult,
   Mezzanine,
   NetFetchResult,
   PersonaSummary,
+  ProviderDefaults,
+  TextConnection,
+  TextModel,
   Theme,
   ToastParams,
+  ToolDef,
 } from './mezzanine';
 
 import { MezzanineError } from './mezzanine';
@@ -159,19 +172,131 @@ function mockContext(): AddonContext | null {
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// API v2 mock data
+// ---------------------------------------------------------------------------
+
+const MOCK_CAPABILITIES: ImageCapabilities = {
+  img2img: true,
+  inpaint: true,
+  upscale: true,
+  interrogate: true,
+  negative: true,
+  steps: true,
+  samplers: true,
+  seed: true,
+  denoise: true,
+  promptStyle: 'natural',
+  pose: true,
+};
+
+const MOCK_TEXT_CONNECTIONS: TextConnection[] = [
+  { id: 'mock-main', name: 'Mock main connection', preset: 'custom', isDefault: true },
+  { id: 'mock-second', name: 'Mock second connection', preset: 'openrouter', isDefault: false },
+];
+
+const MOCK_IMAGE_CONNECTIONS = [
+  { id: 'mock-images', name: 'Mock image backend', backend: 'mock', capabilities: MOCK_CAPABILITIES, isDefault: true },
+];
+
+/** The text of a message's content, whether it is a string or v2 parts. */
+function messageText(message: LLMMessage | { role: string; content: string }): string {
+  if (message.role === 'tool') {
+    return (message as { results: { content: string }[] }).results.map((r) => r.content).join(' ');
+  }
+  const content = (message as { content: string | { type: string; text?: string }[] }).content;
+  if (typeof content === 'string') return content;
+  return content.map((p) => (p.type === 'text' ? p.text ?? '' : '[image]')).join(' ');
+}
+
+/** Fill a tool's arguments from its schema's required properties (mock tool call). */
+function mockToolArgs(tool: ToolDef): Record<string, unknown> {
+  const params = tool.parameters ?? {};
+  const props = (params.properties ?? {}) as Record<string, { type?: string }>;
+  const required = Array.isArray(params.required) ? (params.required as string[]) : Object.keys(props);
+  const args: Record<string, unknown> = {};
+  for (const name of required) {
+    const type = props[name]?.type;
+    args[name] = type === 'number' || type === 'integer' ? 1 : type === 'boolean' ? true : 'demo';
+  }
+  return args;
+}
+
+/**
+ * A generated canvas image: a coloured gradient with the prompt drawn on it.
+ * Returns a png data URL. Canvas is unavailable outside a browser; fall back
+ * to the SVG portrait there.
+ */
+function canvasImage(prompt: string, width = 512, height = 512, hue = 28): string {
+  if (typeof document === 'undefined') return svgPortrait(prompt);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return svgPortrait(prompt);
+  const gradient = ctx.createLinearGradient(0, 0, width, height);
+  gradient.addColorStop(0, `hsl(${hue}, 60%, 24%)`);
+  gradient.addColorStop(1, `hsl(${(hue + 40) % 360}, 70%, 52%)`);
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = 'rgba(11, 11, 13, 0.72)';
+  ctx.fillRect(0, height - 96, width, 96);
+  ctx.fillStyle = '#ECEAE4';
+  ctx.font = '16px system-ui, sans-serif';
+  ctx.textBaseline = 'middle';
+  const label = prompt.length > 60 ? `${prompt.slice(0, 57)}…` : prompt;
+  ctx.fillText(label, 16, height - 48, width - 32);
+  return canvas.toDataURL('image/png');
+}
+
+/** Fake progress ticks, like a real backend reports them (~4/s at most). */
+async function fakeProgress(
+  onProgress: ((fraction: number, preview?: string) => void) | undefined,
+  signal: AbortSignal | undefined,
+  preview: string
+): Promise<void> {
+  if (!onProgress) return;
+  for (const fraction of [0.25, 0.5, 0.75]) {
+    if (signal?.aborted) throw new MezzanineError('cancelled', 'The call was cancelled.');
+    await new Promise((r) => setTimeout(r, 120));
+    onProgress(fraction, fraction === 0.5 ? preview : undefined);
+  }
+  onProgress(1);
+}
+
 export function createMockHost(): Mezzanine {
   const cards = demoCards();
   const storagePrefix = 'mezzanine-mock:';
+  const blobPrefix = 'mezzanine-mock-blob:';
+  /** localStorage is small; bigger blobs stay in memory only. */
+  const MAX_PERSISTED_BLOB = 2 * 1024 * 1024;
+  const blobs = new Map<string, BlobGetResult>();
   let seq = 0;
 
   const storageKey = (key: string) => storagePrefix + key;
+
+  // Load blobs persisted by an earlier session (small ones only).
+  if (typeof localStorage !== 'undefined') {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith(blobPrefix)) continue;
+      try {
+        const entry = JSON.parse(localStorage.getItem(k) ?? 'null') as BlobGetResult | null;
+        if (entry && typeof entry.dataUrl === 'string') blobs.set(k.slice(blobPrefix.length), entry);
+      } catch {
+        // ignore corrupt entries
+      }
+    }
+  }
 
   const mz: Mezzanine = {
     addonId: 'com.example.namegen',
     permissions: ['llm.chat', 'images.generate', 'cards.read', 'cards.write', 'personas.read', 'chat.read'],
     network: [],
-    apiVersion: 1,
+    apiVersion: 2,
     isStandalone: true,
+
+    supports: (version) => 2 >= version,
 
     context: async () => {
       const ctx = mockContext();
@@ -255,13 +380,29 @@ export function createMockHost(): Mezzanine {
     },
 
     llm: {
-      chat: async ({ messages, stream, onDelta, signal }): Promise<LlmChatResult> => {
-        log('llm.chat', { messages, stream });
-        const lastUser = [...messages].reverse().find((m) => m.role === 'user');
-        const text =
-          `Mock reply${lastUser ? ` to: "${lastUser.content.slice(0, 60)}"` : ''}. ` +
-          'Run inside Mezzanine for a real model.';
+      chat: async (params): Promise<LlmChatResult> => {
+        const { messages, stream, onDelta, signal, tools } = params;
+        log('llm.chat', { messages, stream, tools: tools?.map((t) => t.name) });
         if (signal?.aborted) throw new MezzanineError('cancelled', 'The call was cancelled.');
+
+        // Tool loop: with tools declared and no tool result yet, ask for one
+        // call to the first tool; after a tool result, answer in plain text.
+        const hasToolResult = messages.some((m) => m.role === 'tool');
+        if (tools && tools.length > 0 && !hasToolResult) {
+          const tool = tools[0];
+          return {
+            text: '',
+            finishReason: 'tool_calls',
+            toolCalls: [{ id: `mock-call-${++seq}`, name: tool.name, args: mockToolArgs(tool) }],
+          };
+        }
+
+        const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+        const lastTool = [...messages].reverse().find((m) => m.role === 'tool');
+        const text = lastTool
+          ? `Mock reply after the tool result: "${messageText(lastTool).slice(0, 60)}". Run inside Mezzanine for a real model.`
+          : `Mock reply${lastUser ? ` to: "${messageText(lastUser).slice(0, 60)}"` : ''}. ` +
+            'Run inside Mezzanine for a real model.';
         if (stream && onDelta) {
           for (const word of text.split(' ')) {
             if (signal?.aborted) throw new MezzanineError('cancelled', 'The call was cancelled.');
@@ -269,16 +410,128 @@ export function createMockHost(): Mezzanine {
             onDelta(word + ' ');
           }
         }
-        return { text, finishReason: 'stop' };
+        return { text, finishReason: 'stop', toolCalls: [] };
+      },
+      connections: async (): Promise<TextConnection[]> => {
+        log('llm.connections', {});
+        return MOCK_TEXT_CONNECTIONS;
+      },
+      models: async (connectionId): Promise<TextModel[]> => {
+        log('llm.models', { connectionId });
+        if (!MOCK_TEXT_CONNECTIONS.some((c) => c.id === connectionId)) {
+          throw new MezzanineError('failed', `Unknown text connection "${connectionId}".`);
+        }
+        return [
+          { id: 'mock-model-1', name: 'Mock Model 1', contextLength: 128000 },
+          { id: 'mock-model-2', name: 'Mock Model 2', contextLength: 32000 },
+        ];
       },
     },
 
     images: {
-      generate: async ({ prompt, signal }): Promise<ImageGenerateResult> => {
-        log('images.generate', { prompt: prompt.slice(0, 80) });
+      generate: async ({ prompt, signal, onProgress, count }): Promise<ImageGenerateResult> => {
+        log('images.generate', { prompt: prompt.slice(0, 80), count });
         if (signal?.aborted) throw new MezzanineError('cancelled', 'The call was cancelled.');
-        await new Promise((r) => setTimeout(r, 300));
-        return { dataUrl: svgPortrait(prompt), mime: 'image/svg+xml' };
+        const dataUrl = canvasImage(prompt);
+        await fakeProgress(onProgress, signal, dataUrl);
+        const n = Math.min(8, Math.max(1, count ?? 1));
+        const images: GeneratedImage[] = Array.from({ length: n }, (_, i) => ({
+          dataUrl: i === 0 ? dataUrl : canvasImage(prompt, 512, 512, 28 + i * 40),
+          mime: 'image/png',
+          seed: 1000 + i,
+        }));
+        return { dataUrl: images[0].dataUrl, mime: 'image/png', images };
+      },
+      connections: async () => {
+        log('images.connections', {});
+        return MOCK_IMAGE_CONNECTIONS;
+      },
+      models: async (params): Promise<string[] | ImageModelInfo[]> => {
+        log('images.models', params);
+        const ids = ['mock-model-1', 'mock-model-2'];
+        if (params?.detailed) {
+          return ids.map((id) => ({ id, name: id === 'mock-model-1' ? 'Mock Model 1' : 'Mock Model 2' }));
+        }
+        return ids;
+      },
+      samplers: async (connectionId) => {
+        log('images.samplers', { connectionId });
+        return ['euler', 'dpm++ 2M', 'ddim'];
+      },
+      upscalers: async (connectionId) => {
+        log('images.upscalers', { connectionId });
+        return ['4x-MockSharp', '2x-MockSoft'];
+      },
+      modelDefaults: async (model, connectionId): Promise<ProviderDefaults | null> => {
+        log('images.modelDefaults', { model, connectionId });
+        return { steps: 20, cfg: 7, sampler: 'euler' };
+      },
+      edit: async ({ prompt, image, signal, onProgress }): Promise<ImageEditResult> => {
+        log('images.edit', { prompt: prompt.slice(0, 80), image: `${image.slice(0, 40)}…` });
+        if (signal?.aborted) throw new MezzanineError('cancelled', 'The call was cancelled.');
+        const dataUrl = canvasImage(`edited: ${prompt}`, 512, 512, 200);
+        await fakeProgress(onProgress, signal, dataUrl);
+        return { images: [{ dataUrl, mime: 'image/png', seed: 2000 }] };
+      },
+      upscale: async ({ image, scale, signal, onProgress }): Promise<ImageUpscaleResult> => {
+        log('images.upscale', { scale, image: `${image.slice(0, 40)}…` });
+        if (signal?.aborted) throw new MezzanineError('cancelled', 'The call was cancelled.');
+        const dataUrl = canvasImage(`upscaled x${scale}`, 512, 512, 120);
+        await fakeProgress(onProgress, signal, dataUrl);
+        return { dataUrl, mime: 'image/png', seed: 3000 };
+      },
+      interrogate: async ({ image }): Promise<ImageInterrogateResult> => {
+        log('images.interrogate', { image: `${image.slice(0, 40)}…` });
+        return { text: 'A mock caption: a coloured gradient with a line of text on it.' };
+      },
+    },
+
+    blobs: {
+      put: async (key, dataUrl) => {
+        log('blobs.put', { key, dataUrl: `${dataUrl.slice(0, 40)}…` });
+        const m = /^data:([^;,]+)?;base64,(.*)$/s.exec(dataUrl);
+        if (!m) throw new MezzanineError('bad_request', 'dataUrl must be a valid base64 data URL.');
+        if (!key || key.length > 200) throw new MezzanineError('bad_request', 'key must be 1–200 characters.');
+        const size = Math.floor((m[2].length * 3) / 4);
+        if (size > 50 * 1024 * 1024) {
+          throw new MezzanineError('failed', 'That file is too large (max 50 MB per blob).');
+        }
+        const entry: BlobGetResult = {
+          key,
+          dataUrl,
+          mime: (m[1] || 'application/octet-stream').toLowerCase(),
+          size,
+          updatedAt: Date.now(),
+        };
+        blobs.set(key, entry);
+        if (size <= MAX_PERSISTED_BLOB && typeof localStorage !== 'undefined') {
+          try {
+            localStorage.setItem(blobPrefix + key, JSON.stringify(entry));
+          } catch {
+            // localStorage quota reached: the blob stays in memory for this session.
+          }
+        }
+        return { size };
+      },
+      get: async (key): Promise<BlobGetResult | null> => {
+        log('blobs.get', { key });
+        return blobs.get(key) ?? null;
+      },
+      remove: async (key) => {
+        log('blobs.remove', { key });
+        blobs.delete(key);
+        if (typeof localStorage !== 'undefined') localStorage.removeItem(blobPrefix + key);
+      },
+      list: async (prefix): Promise<BlobMeta[]> => {
+        log('blobs.list', { prefix });
+        return [...blobs.values()]
+          .filter((b) => !prefix || b.key.startsWith(prefix))
+          .map(({ key, size, mime, updatedAt }) => ({ key, size, mime, updatedAt }));
+      },
+      usage: async () => {
+        log('blobs.usage', {});
+        const used = [...blobs.values()].reduce((sum, b) => sum + b.size, 0);
+        return { used, quota: 2 * 1024 * 1024 * 1024 };
       },
     },
 
