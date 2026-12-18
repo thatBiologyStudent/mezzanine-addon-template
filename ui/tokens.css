@@ -1,0 +1,55 @@
+/*
+ * Mezzanine's design tokens as plain CSS variables, so addon UI matches the host
+ * app. Values mirror Mezzanine's src/index.css @theme and the palette used in
+ * LibrarySidebar / SettingsModal.
+ *
+ * Fonts: remote font files are blocked by the addon CSP (font-src is the addon
+ * itself plus data:), so these stacks fall back to system fonts. Bundle a woff2
+ * in the addon and @font-face it here if you want the exact faces.
+ */
+:root {
+  --mz-font-display: "Fraunces", Georgia, serif;
+  --mz-font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mz-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Surfaces */
+  --mz-bg: #0b0b0d;
+  --mz-surface: #101014;
+  --mz-surface-2: #17171d;
+  --mz-surface-3: #1c1c22;
+  --mz-border: #23232b;
+  --mz-border-strong: #2a2a34;
+
+  /* Text */
+  --mz-text: #eceae4;
+  --mz-text-2: #cfcbc0;
+  --mz-text-3: #9c988d;
+  --mz-text-4: #706d64;
+
+  /* Accents */
+  --mz-accent: #d99b3e;
+  --mz-accent-hover: #e5ab52;
+  --mz-danger: #c83e4d;
+  --mz-danger-hover: #dc4f5f;
+
+  /* Radii */
+  --mz-radius-sm: 6px;
+  --mz-radius: 8px;
+  --mz-radius-lg: 12px;
+}
+
+/* Optional base styling, mirroring the host app. Import once in your entry. */
+.mz-base {
+  background-color: var(--mz-bg);
+  color: var(--mz-text);
+  font-family: var(--mz-font-sans);
+  letter-spacing: 0.008em;
+}
+
+.mz-base h1,
+.mz-base h2,
+.mz-base h3,
+.mz-font-display {
+  font-family: var(--mz-font-display);
+  text-wrap: balance;
+}

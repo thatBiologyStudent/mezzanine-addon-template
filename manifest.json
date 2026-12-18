@@ -1,0 +1,19 @@
+{
+  "$schema": "./manifest.schema.json",
+  "id": "com.example.namegen",
+  "name": "Name generator",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "author": "Your name here",
+  "description": "Pick a genre and a count, get character names from your text AI, and save one as a card.",
+  "icon": "icon.png",
+  "entry": "index.html",
+  "permissions": ["llm.chat", "cards.write", "cards.read"],
+  "network": [],
+  "contributes": {
+    "page": { "title": "Name generator" },
+    "newCard": [{ "id": "generate", "label": "Name generator" }],
+    "cardActions": [{ "id": "rename", "label": "Suggest a new name", "kinds": ["character"] }]
+  },
+  "repository": "https://github.com/thatBiologyStudent/mezzanine-addon-template"
+}
