@@ -37,7 +37,15 @@ Hosts with `mz.apiVersion >= 2` (current Mezzanine) add, on top of v1:
   `images.upscale`, `images.interrogate`, extra `images.generate` fields
   (`steps`, `cfg`, `sampler`, `seed`, `count`, `pose`) and `onProgress` ticks;
 - `mz.blobs.put/get/remove/list/usage` — large binary storage (50 MB per blob,
-  2 GB per addon, no permission needed).
+  2 GB per addon, no permission needed);
+- saved models on the connection lists: `llm.connections()` and
+  `images.connections()` entries carry `models` (the user's saved models on that
+  connection) and `defaultModel` (the Default Models pick for the chat/image
+  task), so pickers can offer what the user actually saved;
+- world images: `mz.cards.images(id)` lists a world card's portrait, NPCs and
+  locations (chat-discovered entries need `chat.read` too), and
+  `mz.cards.setImage({ id, target, targetId?, chatId?, image })` sets a portrait,
+  NPC portrait or location backdrop — with an Undo toast in the app.
 
 Tiny tool loop:
 
