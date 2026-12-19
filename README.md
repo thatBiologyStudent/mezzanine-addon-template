@@ -166,6 +166,23 @@ the previous provider's text. `prompt.final` sees the whole prompt, including
 character cards and chat history; it is the most powerful slot and requires
 `prompt.write`.
 
+## Phase 4 slots
+
+These slots cover card editing, world conversion and chat import. All of them need
+`pipeline.provide`; the permissions column lists the additional requirements.
+
+| Slot | Description | Kind | Permissions besides `pipeline.provide` | Input | Output | Timeout |
+| --- | --- | --- | --- | --- | --- | --- |
+| `card.assist` | Help with card or persona fields. | replace | `cards.read`; persona fields also need `personas.read` | target, card, fieldName, currentValue, action, formattingRules | `{ text }` | 120 s |
+| `world.convert` | Turn a chat into a world draft. | replace | `chat.read`, `memory.read`, `cards.read` | card, characterName, personaName, sources | `{ name, premise, rules, npcs, locations }` | 240 s |
+| `import.format` | Claim a custom text import format. | extend (first claim) | none | fileName, text | `{ chat }` or `{ chat: null }` | 30 s |
+
+`import.format` providers run in the user's order, and the first non-null `chat`
+wins. Return `{ chat: null }` for files you do not handle; only text files are
+passed to this slot. With an `import.format` addon installed, the file picker
+accepts any file. The host drops `world.convert` draft names that match the
+character or persona.
+
 ## Example: a custom summarizer
 
 `examples/summarizer/` is a minimal background extension that takes over the

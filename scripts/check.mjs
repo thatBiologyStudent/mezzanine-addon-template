@@ -49,6 +49,9 @@ export const KNOWN_SLOTS = [
   'backdrop.prompt',
   'reply.post',
   'prompt.final',
+  'card.assist',
+  'world.convert',
+  'import.format',
 ];
 
 /** manifest.rs KNOWN_EVENTS: events a background addon can subscribe to (API v2). */
@@ -86,6 +89,9 @@ export const SLOT_PERMISSIONS = {
   'backdrop.prompt': ['chat.read'],
   'reply.post': ['chat.read', 'prompt.write'],
   'prompt.final': ['chat.read', 'prompt.write'],
+  'card.assist': ['cards.read'],
+  'world.convert': ['chat.read', 'memory.read', 'cards.read'],
+  'import.format': [],
 };
 
 // install.rs: pub const MAX_UNPACKED_BYTES = 50 MB; MAX_ENTRIES = 2000.

@@ -12,7 +12,7 @@
  * structured-cloneable JSON; images cross as base64 data URLs.
  */
 
-export const SDK_VERSION = 'mezzanine-sdk/1.6.0';
+export const SDK_VERSION = 'mezzanine-sdk/1.7.0';
 
 export type ErrorCode =
   | 'unknown_method'
@@ -531,7 +531,10 @@ export type SlotName =
   | 'scene.trigger'
   | 'backdrop.prompt'
   | 'reply.post'
-  | 'prompt.final';
+  | 'prompt.final'
+  | 'card.assist'
+  | 'world.convert'
+  | 'import.format';
 
 /** Fields every slot input carries (added by the host's slot runner). */
 export interface SlotInputBase {
@@ -598,6 +601,38 @@ export interface StoryPlan {
   started_at?: StoryTime;
   /** The addon extension that wrote this plan, when a pipeline slot provided it. */
   by_addon?: string;
+}
+
+/** One NPC or location in a world.convert draft. */
+export interface WorldDraftEntry {
+  name: string;
+  description: string;
+}
+
+/** The world draft returned by world.convert. The host drops names matching the character or persona. */
+export interface WorldDraft {
+  name: string;
+  premise: string;
+  rules: string;
+  npcs: WorldDraftEntry[];
+  locations: WorldDraftEntry[];
+}
+
+/** One message in an addon-claimed import. The host supplies created_at when it is omitted. */
+export interface ImportedMessage {
+  role: 'user' | 'assistant';
+  name: string;
+  content: string;
+  created_at?: number;
+}
+
+/** A chat returned by import.format. The host sets format and fills missing defaults. */
+export interface ImportedChat {
+  format?: 'jsonl' | 'text' | 'addon';
+  title?: string;
+  userName?: string;
+  characterName?: string;
+  messages: ImportedMessage[];
 }
 
 /** The input of each slot, passed to the handler registered with mz.slots.handle. */
@@ -782,6 +817,44 @@ export interface SlotInputs {
     model: string;
     spicy: boolean;
   };
+  /** Persona assists reach the addon only when it also has personas.read. */
+  'card.assist': SlotInputBase & {
+    target: 'card' | 'persona';
+    card: {
+      name: string;
+      type?: string;
+      description?: string;
+      personality?: string;
+      scenario?: string;
+      /** StoryCard.first_message, using the card-format field name. */
+      first_mes?: string;
+    };
+    fieldName: string;
+    currentValue: string;
+    action: string;
+    formattingRules: string | null;
+  };
+  'world.convert': SlotInputBase & {
+    card: {
+      name: string;
+      nickname?: string;
+      description: string;
+      personality: string;
+      scenario: string;
+    };
+    characterName: string;
+    personaName: string;
+    /** The exact summary/memories/threads text from worldDraftSources. */
+    sources: string;
+  };
+  /**
+   * Text files only. Providers run in the user's order; the first non-null chat wins.
+   * Return { chat: null } for files you do not handle.
+   */
+  'import.format': SlotInputBase & {
+    fileName: string;
+    text: string;
+  };
 }
 
 /**
@@ -819,6 +892,11 @@ export interface SlotOutputs {
   /** Providers run as a chain in the user's order; each receives the previous text. */
   'reply.post': { text: string };
   'prompt.final': { messages: ChatMessage[] };
+  'card.assist': { text: string };
+  /** Draft names matching the character or persona are dropped by the host. */
+  'world.convert': WorldDraft;
+  /** The first non-null chat wins; return { chat: null } for files you do not handle. */
+  'import.format': { chat: ImportedChat | null };
 }
 
 /** The pipeline events an extension can listen to, plus settings.changed. */
