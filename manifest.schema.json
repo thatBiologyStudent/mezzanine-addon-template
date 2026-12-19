@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/thatBiologyStudent/mezzanine-addon-template/manifest.schema.json",
   "title": "Mezzanine addon manifest",
-  "description": "Matches the validator in Mezzanine's src-tauri/src/addons/manifest.rs (API versions 1 and 2). Unknown fields are tolerated by the host. Editor assistance only: scripts/check.mjs implements the exact rules for the v1 fields (including the IP and reserved-host rejections this schema cannot express); the app validates the extension fields too.",
+  "description": "Matches the validator in Mezzanine's src-tauri/src/addons/manifest.rs (API versions 1 and 2). Unknown fields are tolerated by the host. Editor assistance only: scripts/check.mjs implements the exact rules for the v1 fields (including the IP and reserved-host rejections this schema cannot express) plus the slot and event permission rules; the app validates the remaining extension-field rules too.",
   "type": "object",
   "required": ["id", "name", "version", "apiVersion", "author"],
   "properties": {
@@ -65,10 +65,10 @@
     "slots": {
       "type": "array",
       "items": {
-        "enum": ["summary", "memory.extract", "memory.recall", "memory.embed", "memory.keywords", "relations", "scene.prompt"]
+        "enum": ["summary", "memory.extract", "memory.recall", "memory.embed", "memory.keywords", "relations", "scene.prompt", "threads", "storyPlan.create", "storyPlan.check", "clock", "discovery", "presence", "prompt.block", "lorebook.match"]
       },
       "uniqueItems": true,
-      "description": "Pipeline slots this addon takes over (mz.slots.handle). Each slot needs pipeline.provide plus the slot's own permissions; requires apiVersion 2 and background true."
+      "description": "Pipeline slots this addon takes over (mz.slots.handle). Each slot needs pipeline.provide plus the slot's own permissions (checked by scripts/check.mjs); requires apiVersion 2 and background true."
     },
     "events": {
       "type": "array",
@@ -110,7 +110,7 @@
           "scope": { "enum": ["global", "chat"], "description": "chat allows a per-chat override in the chat's Addons tab." },
           "section": { "type": "string", "description": "Groups fields under a heading in the Settings UI." },
           "slot": {
-            "enum": ["summary", "memory.extract", "memory.recall", "memory.embed", "memory.keywords", "relations", "scene.prompt"],
+            "enum": ["summary", "memory.extract", "memory.recall", "memory.embed", "memory.keywords", "relations", "scene.prompt", "threads", "storyPlan.create", "storyPlan.check", "clock", "discovery", "presence", "prompt.block", "lorebook.match"],
             "description": "Must be one of this manifest's own slots."
           },
           "connection": { "enum": ["text", "image"], "description": "connection type only: which connection kind the user picks." }

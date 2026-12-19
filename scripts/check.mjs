@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Validates manifest.json with the same rules as Mezzanine's Rust validator
 // (src-tauri/src/addons/manifest.rs) plus the package limits from install.rs,
-// and checks the built dist/ folder. The API v2 extension fields
-// (background/slots/events/settings) are validated by the app only, not here.
+// and checks the built dist/ folder. The v1 manifest fields are checked here;
+// for the API v2 extension fields this script checks background/slots/events
+// and the settings' slot field with the same rules as the app, and the app
+// validates the remaining extension-field rules too.
 // Plain-language errors; exit code 1 on any.
 //
 // Usage: node scripts/check.mjs
@@ -23,6 +25,56 @@ export const KNOWN_PERMISSIONS = [
   'pipeline.provide',
   'prompt.write',
 ];
+
+/** manifest.rs KNOWN_SLOTS: slots a background addon can provide (API v2). */
+export const KNOWN_SLOTS = [
+  'summary',
+  'memory.extract',
+  'memory.recall',
+  'memory.embed',
+  'memory.keywords',
+  'relations',
+  'scene.prompt',
+  'threads',
+  'storyPlan.create',
+  'storyPlan.check',
+  'clock',
+  'discovery',
+  'presence',
+  'prompt.block',
+  'lorebook.match',
+];
+
+/** manifest.rs KNOWN_EVENTS: events a background addon can subscribe to (API v2). */
+export const KNOWN_EVENTS = [
+  'chat.opened',
+  'message.added',
+  'reply.finished',
+  'message.edited',
+  'message.deleted',
+  'chat.rewound',
+  'summary.updated',
+  'memories.changed',
+];
+
+/** manifest.rs slot_permissions: the permissions a slot needs besides pipeline.provide. */
+export const SLOT_PERMISSIONS = {
+  summary: ['chat.read', 'memory.write'],
+  'memory.extract': ['chat.read', 'memory.write'],
+  'memory.recall': ['memory.read'],
+  'memory.embed': ['memory.read'],
+  'memory.keywords': ['memory.read', 'memory.write'],
+  relations: ['chat.read', 'memory.write'],
+  'scene.prompt': ['chat.read'],
+  threads: ['chat.read', 'memory.write'],
+  'storyPlan.create': ['chat.read', 'memory.write'],
+  'storyPlan.check': ['chat.read', 'memory.write'],
+  clock: ['chat.read', 'memory.write'],
+  discovery: ['chat.read', 'memory.write'],
+  presence: ['chat.read', 'memory.write'],
+  'prompt.block': ['chat.read', 'prompt.write'],
+  'lorebook.match': ['chat.read', 'prompt.write'],
+};
 
 // install.rs: pub const MAX_UNPACKED_BYTES = 50 MB; MAX_ENTRIES = 2000.
 export const MAX_UNPACKED_BYTES = 50 * 1024 * 1024;
@@ -130,6 +182,59 @@ export function validateManifest(manifest) {
   checkRelativePath(manifest.entry ?? 'index.html', 'entry', errors);
   if (manifest.icon !== undefined) {
     checkRelativePath(manifest.icon, 'icon', errors);
+  }
+  // Extension fields, mirroring manifest.rs validate_extensions.
+  const usesExtensions =
+    manifest.background === true ||
+    (Array.isArray(manifest.slots) && manifest.slots.length > 0) ||
+    (Array.isArray(manifest.events) && manifest.events.length > 0) ||
+    (Array.isArray(manifest.settings) && manifest.settings.length > 0);
+  if (usesExtensions && manifest.apiVersion !== 2) {
+    errors.push('Set apiVersion to 2 to use background, slots, events or settings.');
+  }
+  if (
+    ((Array.isArray(manifest.slots) && manifest.slots.length > 0) ||
+      (Array.isArray(manifest.events) && manifest.events.length > 0)) &&
+    manifest.background !== true
+  ) {
+    errors.push('Slots and events need "background": true.');
+  }
+  // Slots: known, unique, and every needed permission declared (manifest.rs validate_slots).
+  const seenSlots = new Set();
+  for (const slot of manifest.slots ?? []) {
+    if (!KNOWN_SLOTS.includes(slot)) {
+      errors.push(`Unknown slot "${slot}". Valid slots: ${KNOWN_SLOTS.join(', ')}.`);
+      continue;
+    }
+    if (seenSlots.has(slot)) {
+      errors.push(`Duplicate slot "${slot}".`);
+    }
+    seenSlots.add(slot);
+    for (const permission of ['pipeline.provide', ...(SLOT_PERMISSIONS[slot] ?? [])]) {
+      if (!(manifest.permissions ?? []).includes(permission)) {
+        errors.push(`The slot "${slot}" needs the permission "${permission}".`);
+      }
+    }
+  }
+  // Events: known, and every needed permission declared (manifest.rs validate_events).
+  for (const event of manifest.events ?? []) {
+    if (!KNOWN_EVENTS.includes(event)) {
+      errors.push(`Unknown event "${event}". Valid events: ${KNOWN_EVENTS.join(', ')}.`);
+      continue;
+    }
+    const needed = ['chat.read'];
+    if (event === 'summary.updated' || event === 'memories.changed') needed.push('memory.read');
+    for (const permission of needed) {
+      if (!(manifest.permissions ?? []).includes(permission)) {
+        errors.push(`The event "${event}" needs the permission "${permission}".`);
+      }
+    }
+  }
+  // A setting's slot must be one of this manifest's own slots (manifest.rs validate_setting).
+  for (const decl of manifest.settings ?? []) {
+    if (decl && typeof decl === 'object' && decl.slot !== undefined && !seenSlots.has(decl.slot)) {
+      errors.push(`Setting "${decl.id ?? '?'}" refers to unknown slot "${decl.slot}".`);
+    }
   }
   return errors;
 }

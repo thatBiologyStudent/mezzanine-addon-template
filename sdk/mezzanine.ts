@@ -12,7 +12,7 @@
  * structured-cloneable JSON; images cross as base64 data URLs.
  */
 
-export const SDK_VERSION = 'mezzanine-sdk/1.4.0';
+export const SDK_VERSION = 'mezzanine-sdk/1.5.0';
 
 export type ErrorCode =
   | 'unknown_method'
@@ -517,7 +517,15 @@ export type SlotName =
   | 'memory.embed'
   | 'memory.keywords'
   | 'relations'
-  | 'scene.prompt';
+  | 'scene.prompt'
+  | 'threads'
+  | 'storyPlan.create'
+  | 'storyPlan.check'
+  | 'clock'
+  | 'discovery'
+  | 'presence'
+  | 'prompt.block'
+  | 'lorebook.match';
 
 /** Fields every slot input carries (added by the host's slot runner). */
 export interface SlotInputBase {
@@ -532,6 +540,58 @@ export interface SlotMemory {
   id: string;
   content: string;
   keywords: string[];
+}
+
+/** In-story time, as the clock and prompt.block slots pass it (host StoryTime). */
+export interface StoryTime {
+  month: string;
+  day: number;
+  weekday: string;
+  /** Clock time in the story, "HH:MM" (24h). */
+  time: string;
+  /** Ready-to-show "Month - Day(n) - Weekday - Time" label. */
+  label: string;
+}
+
+/** A story thread, as the threads slot input carries it (host StoryThread). */
+export interface StoryThread {
+  id: string;
+  title: string;
+  status: 'open' | 'resolved' | 'dropped' | 'faded';
+  /** Pinned threads are pushed back into the story soon. */
+  pinned?: boolean;
+  /** Branch length when the thread was opened or last advanced. */
+  touched_at_msg: number;
+  created_at: number;
+  updated_at: number;
+  /** The addon extension that created this thread, when a pipeline slot provided it. */
+  by_addon?: string;
+}
+
+/** One step of a planned story arc (host StoryPlanStep). */
+export interface StoryPlanStep {
+  id: string;
+  /** Short title; shown once the story reaches the step. */
+  title: string;
+  /** What should happen in this step. */
+  detail: string;
+  /** Rough in-story length ("about half a day"). */
+  duration: string;
+  /** The same estimate in minutes, for tracking against the story clock. */
+  duration_minutes: number;
+}
+
+/** A planned story arc (host StoryPlan). Progress is tracked per reply, not here. */
+export interface StoryPlan {
+  id: string;
+  /** The kind of story agreed on, one or two sentences. */
+  premise: string;
+  steps: StoryPlanStep[];
+  created_at: number;
+  /** Story clock when the plan was made (the first step starts here). */
+  started_at?: StoryTime;
+  /** The addon extension that wrote this plan, when a pipeline slot provided it. */
+  by_addon?: string;
 }
 
 /** The input of each slot, passed to the handler registered with mz.slots.handle. */
@@ -587,6 +647,84 @@ export interface SlotInputs {
     /** True when the image backend wants tag-style prompts. */
     tagBased: boolean;
   };
+  threads: SlotInputBase & {
+    /** The chat's story threads as the host tracks them. */
+    threads: StoryThread[];
+    /** Titles this reply opened, resolved or dropped (from the reply's tags). */
+    opened: string[];
+    resolved: string[];
+    dropped: string[];
+    reply: string;
+    /** The active branch length in messages. */
+    branchLength: number;
+    /** The chat's open-thread limit. */
+    maxOpen: number;
+  };
+  'storyPlan.create': SlotInputBase & {
+    /** The card's story/creator notes and scenario. */
+    story: string;
+    /** The arc's answers-so-far, one per asked question. */
+    questions: string[];
+    /** The user's answers, or null when they skipped them. */
+    answers: string | null;
+  };
+  'storyPlan.check': SlotInputBase & {
+    plan: StoryPlan;
+    /** The step this reply is checked against (the same object as `step`). */
+    stepIndex: number;
+    step: StoryPlanStep;
+    reply: string;
+    storyTime: StoryTime | null;
+    /** The reply carried a <plan_step_done/> tag. */
+    tagSaysDone: boolean;
+    /** The step was already pushed to a later reply once. */
+    pushed: boolean;
+  };
+  clock: SlotInputBase & {
+    previousTime: StoryTime | null;
+    /** The <story_time/> tag the reply carried, or null. */
+    taggedTime: StoryTime | null;
+    reply: string;
+    /** True when this is the chat's opening reply. */
+    opening: boolean;
+  };
+  discovery: SlotInputBase & {
+    reply: string;
+    /** The scene description from the card, when there is one. */
+    context?: string;
+    knownNames: string[];
+    knownPlaces: string[];
+    personaName: string;
+    /** Names already scanned this turn (deduplicate against them). */
+    candidates: string[];
+    /** The speaker names seen in this reply. */
+    speakers: string[];
+  };
+  presence: SlotInputBase & {
+    roster: { id: string; name: string; active: boolean; source: 'card' | 'chat' }[];
+    recentText: string;
+  };
+  'prompt.block': SlotInputBase & {
+    recentText: string;
+    cardName: string;
+    personaName: string;
+    storyTime: StoryTime | null;
+    location: string | null;
+  };
+  'lorebook.match': SlotInputBase & {
+    entries: {
+      id: string;
+      keys: string[];
+      content: string;
+      enabled: boolean;
+      name?: string;
+      priority?: number;
+      constant?: boolean;
+    }[];
+    recentText: string;
+    /** How many recent messages to scan for keys. */
+    scanDepth: number;
+  };
 }
 
 /**
@@ -602,6 +740,21 @@ export interface SlotOutputs {
   'memory.keywords': { keywords: Record<string, string[]> };
   relations: { relations: Record<string, string>; progress?: string };
   'scene.prompt': { prompt: string; negativePrompt?: string; keepArtStyle?: boolean };
+  /** The host adds ids and timestamps to returned threads. */
+  threads: { threads: { id?: string; title: string; status: 'open' | 'resolved' | 'dropped' | 'faded'; pinned?: boolean; touched_at_msg?: number; created_at?: number; updated_at?: number }[] };
+  'storyPlan.create': {
+    premise?: string;
+    steps: { title: string; detail?: string; duration?: string; minutes?: number }[];
+  };
+  'storyPlan.check': { done: boolean };
+  clock: { time: StoryTime | null };
+  discovery: {
+    npcs: { name: string; desc?: string; visual?: string }[];
+    places: { name: string; desc?: string }[];
+  };
+  presence: { changes: { id: string; active: boolean }[] };
+  'prompt.block': { text: string };
+  'lorebook.match': { ids: string[] };
 }
 
 /** The pipeline events an extension can listen to, plus settings.changed. */

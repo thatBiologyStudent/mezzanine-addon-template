@@ -113,6 +113,40 @@ Standalone, the mock host exposes the same things: register a handler with
 Full reference: **Extensions (API v3)** in the Mezzanine repo's
 [addon docs](https://github.com/thatBiologyStudent/mezzanine-roleplay-frontend/blob/main/docs/addons/api.md).
 
+## Phase 2 slots
+
+On top of the phase 1 slots (`summary`, `memory.*`, `relations`, `scene.prompt`),
+a background extension can take over the story-state and prompt slots. All of
+them need `pipeline.provide`; each kind replaces the host's built-in step,
+except `prompt.block`, which is extend (every provider's block is concatenated
+into the prompt). The exact input and output fields are in `sdk/mezzanine.ts`
+(`SlotInputs` / `SlotOutputs`).
+
+| Slot | Kind | Permissions besides `pipeline.provide` | Input | Output | Timeout |
+| --- | --- | --- | --- | --- | --- |
+| `threads` | replace | `chat.read`, `memory.write` | threads, opened/resolved/dropped, reply, branchLength, maxOpen | `{ threads }` | 30 s |
+| `storyPlan.create` | replace | `chat.read`, `memory.write` | story, questions, answers | `{ premise?, steps }` | 120 s |
+| `storyPlan.check` | replace | `chat.read`, `memory.write` | plan, stepIndex, step, reply, storyTime, tagSaysDone, pushed | `{ done }` | 30 s |
+| `clock` | replace | `chat.read`, `memory.write` | previousTime, taggedTime, reply, opening | `{ time }` | 30 s |
+| `discovery` | replace | `chat.read`, `memory.write` | reply, context?, knownNames/Places, personaName, candidates, speakers | `{ npcs, places }` | 60 s |
+| `presence` | replace | `chat.read`, `memory.write` | roster, recentText | `{ changes }` | 10 s |
+| `prompt.block` | extend | `chat.read`, `prompt.write` | recentText, cardName, personaName, storyTime, location | `{ text }` | 5 s |
+| `lorebook.match` | replace | `chat.read`, `prompt.write` | entries, recentText, scanDepth | `{ ids }` | 5 s |
+
+A tiny `prompt.block` handler that stamps the scene header:
+
+```ts
+const mz = await connect();
+if (mz.supports(3)) {
+  mz.slots.handle('prompt.block', (input) => ({
+    text: `You are ${input.personaName} at ${input.location ?? 'an unknown place'}.`,
+  }));
+}
+```
+
+Standalone, register the handler with `mz.slots.handle` and drive it from the
+browser console with `window.mz.mock.runSlot('prompt.block', { ... })`.
+
 ## Example: a custom summarizer
 
 `examples/summarizer/` is a minimal background extension that takes over the
