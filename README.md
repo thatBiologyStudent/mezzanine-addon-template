@@ -113,6 +113,24 @@ Standalone, the mock host exposes the same things: register a handler with
 Full reference: **Extensions (API v3)** in the Mezzanine repo's
 [addon docs](https://github.com/thatBiologyStudent/mezzanine-roleplay-frontend/blob/main/docs/addons/api.md).
 
+## Example: a custom summarizer
+
+`examples/summarizer/` is a minimal background extension that takes over the
+`summary` slot and writes the rolling summary with your utility text model.
+Try it by copying its files over the template's:
+
+```sh
+cp examples/summarizer/manifest.json manifest.json
+cp examples/summarizer/main.ts src/main.ts
+npm run dev
+```
+
+The manifest declares `"background": true`, `"slots": ["summary"]` and one
+number setting `max_words` (50–400, default 150); the handler reads it from
+`input.settings` and returns `{ summary }`. There is no separate build for the
+example — when you are done, restore the template's own `manifest.json` and
+`src/main.ts` (or keep the example as your starting point).
+
 ## Release
 
 1. Bump `version` in `manifest.json`.

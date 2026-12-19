@@ -12,7 +12,7 @@
  * structured-cloneable JSON; images cross as base64 data URLs.
  */
 
-export const SDK_VERSION = 'mezzanine-sdk/1.3.0';
+export const SDK_VERSION = 'mezzanine-sdk/1.4.0';
 
 export type ErrorCode =
   | 'unknown_method'
@@ -497,6 +497,18 @@ export interface NetFetchResult {
 // API v3 types (hosts with apiVersion >= 3: background addons, slots, events).
 // ---------------------------------------------------------------------------
 
+/** Text jobs that can have a Default Models choice. */
+export type TextTask = 'chat' | 'chat_spicy' | 'utility' | 'creation' | 'lorebook' | 'scene_prompt';
+
+/** One task's default target; only ids and model names, never URLs or keys. */
+export interface TextTaskDefault {
+  connectionId: string;
+  model: string;
+}
+
+/** The default target for every text task, or null when unavailable. */
+export type TextTaskDefaults = Record<TextTask, TextTaskDefault | null>;
+
 /** A pipeline slot a background addon can take over. */
 export type SlotName =
   | 'summary'
@@ -756,6 +768,8 @@ export interface Mezzanine {
     ): Promise<LlmChatResult>;
     /** v2: the user's text connections (names only, never URLs or keys). */
     connections(): Promise<TextConnection[]>;
+    /** v3: per-task default connection and model; feature-detect with supports(3). */
+    taskDefaults(): Promise<TextTaskDefaults>;
     /** v2: the models of one text connection. */
     models(connectionId: string): Promise<TextModel[]>;
   };
@@ -1121,6 +1135,7 @@ export async function connect(opts: ConnectOptions = {}): Promise<Mezzanine> {
           onDelta: params.stream ? onDelta : undefined,
         }) as Promise<LlmChatResult>,
       connections: () => call('llm.connections', {}) as Promise<TextConnection[]>,
+      taskDefaults: () => call('llm.taskDefaults', {}) as Promise<TextTaskDefaults>,
       models: (connectionId) => call('llm.models', { connectionId }) as Promise<TextModel[]>,
     },
     images: {

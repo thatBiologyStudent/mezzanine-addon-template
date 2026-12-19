@@ -48,6 +48,7 @@ import type {
   SlotOutputs,
   TextConnection,
   TextModel,
+  TextTaskDefaults,
   Theme,
   ToastParams,
   ToolDef,
@@ -298,6 +299,15 @@ const MOCK_TEXT_CONNECTIONS: TextConnection[] = [
   },
   { id: 'mock-second', name: 'Mock second connection', preset: 'openrouter', isDefault: false, models: [] },
 ];
+
+const MOCK_TEXT_TASK_DEFAULTS: TextTaskDefaults = {
+  chat: { connectionId: 'mock-main', model: 'mock-model-1' },
+  chat_spicy: { connectionId: 'mock-main', model: 'mock-model-2' },
+  utility: { connectionId: 'mock-main', model: 'mock-model-2' },
+  creation: { connectionId: 'mock-main', model: 'mock-model-1' },
+  lorebook: null,
+  scene_prompt: { connectionId: 'mock-main', model: 'mock-model-2' },
+};
 
 const MOCK_IMAGE_CONNECTIONS = [
   {
@@ -769,6 +779,10 @@ export function createMockHost(): MockMezzanine {
       connections: async (): Promise<TextConnection[]> => {
         log('llm.connections', {});
         return MOCK_TEXT_CONNECTIONS;
+      },
+      taskDefaults: async (): Promise<TextTaskDefaults> => {
+        log('llm.taskDefaults', {});
+        return MOCK_TEXT_TASK_DEFAULTS;
       },
       models: async (connectionId): Promise<TextModel[]> => {
         log('llm.models', { connectionId });

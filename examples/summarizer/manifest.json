@@ -1,0 +1,26 @@
+{
+  "$schema": "./manifest.schema.json",
+  "id": "com.example.summarizer",
+  "name": "Custom summarizer",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "author": "Your name here",
+  "description": "Takes over the story summary slot and writes the rolling summary with your utility text model.",
+  "entry": "index.html",
+  "permissions": ["pipeline.provide", "chat.read", "memory.write", "llm.chat"],
+  "network": [],
+  "background": true,
+  "slots": ["summary"],
+  "settings": [
+    {
+      "id": "max_words",
+      "label": "Summary length",
+      "help": "Target length of the rolling summary in words.",
+      "type": "number",
+      "default": 150,
+      "min": 50,
+      "max": 400
+    }
+  ],
+  "repository": "https://github.com/thatBiologyStudent/mezzanine-addon-template"
+}
