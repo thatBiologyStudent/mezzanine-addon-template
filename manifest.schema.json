@@ -65,7 +65,7 @@
     "slots": {
       "type": "array",
       "items": {
-        "enum": ["summary", "memory.extract", "memory.recall", "memory.embed", "memory.keywords", "relations", "scene.prompt", "threads", "storyPlan.create", "storyPlan.check", "clock", "discovery", "presence", "prompt.block", "lorebook.match"]
+        "enum": ["summary", "memory.extract", "memory.recall", "memory.embed", "memory.keywords", "relations", "scene.prompt", "threads", "storyPlan.create", "storyPlan.check", "clock", "discovery", "presence", "prompt.block", "lorebook.match", "speaker.pick", "impersonate", "scene.trigger", "backdrop.prompt", "reply.post", "prompt.final"]
       },
       "uniqueItems": true,
       "description": "Pipeline slots this addon takes over (mz.slots.handle). Each slot needs pipeline.provide plus the slot's own permissions (checked by scripts/check.mjs); requires apiVersion 2 and background true."
@@ -110,7 +110,7 @@
           "scope": { "enum": ["global", "chat"], "description": "chat allows a per-chat override in the chat's Addons tab." },
           "section": { "type": "string", "description": "Groups fields under a heading in the Settings UI." },
           "slot": {
-            "enum": ["summary", "memory.extract", "memory.recall", "memory.embed", "memory.keywords", "relations", "scene.prompt", "threads", "storyPlan.create", "storyPlan.check", "clock", "discovery", "presence", "prompt.block", "lorebook.match"],
+            "enum": ["summary", "memory.extract", "memory.recall", "memory.embed", "memory.keywords", "relations", "scene.prompt", "threads", "storyPlan.create", "storyPlan.check", "clock", "discovery", "presence", "prompt.block", "lorebook.match", "speaker.pick", "impersonate", "scene.trigger", "backdrop.prompt", "reply.post", "prompt.final"],
             "description": "Must be one of this manifest's own slots."
           },
           "connection": { "enum": ["text", "image"], "description": "connection type only: which connection kind the user picks." }

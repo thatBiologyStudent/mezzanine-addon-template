@@ -12,7 +12,7 @@
  * structured-cloneable JSON; images cross as base64 data URLs.
  */
 
-export const SDK_VERSION = 'mezzanine-sdk/1.5.0';
+export const SDK_VERSION = 'mezzanine-sdk/1.6.0';
 
 export type ErrorCode =
   | 'unknown_method'
@@ -525,7 +525,13 @@ export type SlotName =
   | 'discovery'
   | 'presence'
   | 'prompt.block'
-  | 'lorebook.match';
+  | 'lorebook.match'
+  | 'speaker.pick'
+  | 'impersonate'
+  | 'scene.trigger'
+  | 'backdrop.prompt'
+  | 'reply.post'
+  | 'prompt.final';
 
 /** Fields every slot input carries (added by the host's slot runner). */
 export interface SlotInputBase {
@@ -725,6 +731,57 @@ export interface SlotInputs {
     /** How many recent messages to scan for keys. */
     scanDepth: number;
   };
+  'speaker.pick': SlotInputBase & {
+    /** The characters or active roster NPCs that can speak. */
+    cast: { name: string; active: boolean }[];
+    /** The last four branch messages as "Speaker: text" blocks. */
+    recentText: string;
+    personaName: string;
+    location: string | null;
+    direction: string | null;
+  };
+  impersonate: SlotInputBase & {
+    draft: string;
+    /** The last six branch messages as "Speaker: text" blocks. */
+    recentText: string;
+    personaName: string;
+    personaBio: string;
+  };
+  'scene.trigger': SlotInputBase & {
+    assistantCount: number;
+    everyN: number;
+    aiScenePrompt: string | null;
+    aiEnabled: boolean;
+    repliesSinceImage: number;
+    hasEarlierImage: boolean;
+    minGap: number;
+    reply: string;
+  };
+  'backdrop.prompt': SlotInputBase & {
+    location: { name: string; description: string; visualTags: string };
+    worldVisualTags: string;
+    imageBackend: string;
+    /** True when the image backend wants tag-style prompts. */
+    tagBased: boolean;
+  };
+  'reply.post': SlotInputBase & {
+    /** This slot always runs for a chat. */
+    chatId: string;
+    /** The current reply text; each chain provider receives the previous result. */
+    text: string;
+    speaker: string | null;
+    /** The last four branch messages as "Speaker: text" blocks. */
+    recentText: string;
+    personaName: string;
+  };
+  'prompt.final': SlotInputBase & {
+    /** This slot always runs for a chat. */
+    chatId: string;
+    /** The complete prompt, including cards and chat history. */
+    messages: ChatMessage[];
+    model: string;
+    spicy: boolean;
+  };
 }
 
 /**
@@ -755,6 +812,13 @@ export interface SlotOutputs {
   presence: { changes: { id: string; active: boolean }[] };
   'prompt.block': { text: string };
   'lorebook.match': { ids: string[] };
+  'speaker.pick': { speaker: string | null };
+  impersonate: { text: string };
+  'scene.trigger': { illustrate: boolean };
+  'backdrop.prompt': { prompt: string; negativePrompt?: string };
+  /** Providers run as a chain in the user's order; each receives the previous text. */
+  'reply.post': { text: string };
+  'prompt.final': { messages: ChatMessage[] };
 }
 
 /** The pipeline events an extension can listen to, plus settings.changed. */

@@ -147,6 +147,25 @@ if (mz.supports(3)) {
 Standalone, register the handler with `mz.slots.handle` and drive it from the
 browser console with `window.mz.mock.runSlot('prompt.block', { ... })`.
 
+## Phase 3 slots
+
+These slots cover speaker choice, replies and images. All of them need
+`pipeline.provide`; the permissions column lists the additional requirements.
+
+| Slot | Description | Kind | Permissions besides `pipeline.provide` | Input | Output | Timeout |
+| --- | --- | --- | --- | --- | --- | --- |
+| `speaker.pick` | Choose who speaks next. | replace | `chat.read` | cast, recentText, personaName, location, direction | `{ speaker }` | 10 s |
+| `impersonate` | Write the user's message from a draft. | replace | `chat.read` | draft, recentText, personaName, personaBio | `{ text }` | 60 s |
+| `scene.trigger` | Decide whether to make a scene picture. | replace | `chat.read` | cadence/AI facts and reply | `{ illustrate }` | 10 s |
+| `backdrop.prompt` | Write a location backdrop prompt. | replace | `chat.read` | location, worldVisualTags, imageBackend, tagBased | `{ prompt, negativePrompt? }` | 60 s |
+| `reply.post` | Polish a finished reply. | extend (chain) | `chat.read`, `prompt.write` | text, speaker, recentText, personaName | `{ text }` | 30 s |
+| `prompt.final` | Check or adjust the complete final prompt. | replace | `chat.read`, `prompt.write` | messages, model, spicy | `{ messages }` | 10 s |
+
+`reply.post` providers run one after another in the user's order, each receiving
+the previous provider's text. `prompt.final` sees the whole prompt, including
+character cards and chat history; it is the most powerful slot and requires
+`prompt.write`.
+
 ## Example: a custom summarizer
 
 `examples/summarizer/` is a minimal background extension that takes over the

@@ -43,6 +43,12 @@ export const KNOWN_SLOTS = [
   'presence',
   'prompt.block',
   'lorebook.match',
+  'speaker.pick',
+  'impersonate',
+  'scene.trigger',
+  'backdrop.prompt',
+  'reply.post',
+  'prompt.final',
 ];
 
 /** manifest.rs KNOWN_EVENTS: events a background addon can subscribe to (API v2). */
@@ -74,6 +80,12 @@ export const SLOT_PERMISSIONS = {
   presence: ['chat.read', 'memory.write'],
   'prompt.block': ['chat.read', 'prompt.write'],
   'lorebook.match': ['chat.read', 'prompt.write'],
+  'speaker.pick': ['chat.read'],
+  impersonate: ['chat.read'],
+  'scene.trigger': ['chat.read'],
+  'backdrop.prompt': ['chat.read'],
+  'reply.post': ['chat.read', 'prompt.write'],
+  'prompt.final': ['chat.read', 'prompt.write'],
 };
 
 // install.rs: pub const MAX_UNPACKED_BYTES = 50 MB; MAX_ENTRIES = 2000.
