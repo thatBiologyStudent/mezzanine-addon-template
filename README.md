@@ -110,6 +110,9 @@ Standalone, the mock host exposes the same things: register a handler with
 `mz.slots.handle`, then call it from the browser console with
 `window.mz.mock.runSlot('scene.prompt', { ... })`.
 
+`mz.slots.available()` lists the slots the host knows, and
+`mz.slots.available(slot)` checks one. The mock reports every slot this SDK knows.
+
 Full reference: **Extensions (API v3)** in the Mezzanine repo's
 [addon docs](https://github.com/thatBiologyStudent/mezzanine-roleplay-frontend/blob/main/docs/addons/api.md).
 

@@ -12,7 +12,7 @@
  * structured-cloneable JSON; images cross as base64 data URLs.
  */
 
-export const SDK_VERSION = 'mezzanine-sdk/1.7.0';
+export const SDK_VERSION = 'mezzanine-sdk/1.8.0';
 
 export type ErrorCode =
   | 'unknown_method'
@@ -509,32 +509,36 @@ export interface TextTaskDefault {
 /** The default target for every text task, or null when unavailable. */
 export type TextTaskDefaults = Record<TextTask, TextTaskDefault | null>;
 
+/** Every pipeline slot name this SDK knows, used by the mock host. */
+export const SLOT_NAMES = [
+  'summary',
+  'memory.extract',
+  'memory.recall',
+  'memory.embed',
+  'memory.keywords',
+  'relations',
+  'scene.prompt',
+  'threads',
+  'storyPlan.create',
+  'storyPlan.check',
+  'clock',
+  'discovery',
+  'presence',
+  'prompt.block',
+  'lorebook.match',
+  'speaker.pick',
+  'impersonate',
+  'scene.trigger',
+  'backdrop.prompt',
+  'reply.post',
+  'prompt.final',
+  'card.assist',
+  'world.convert',
+  'import.format',
+] as const;
+
 /** A pipeline slot a background addon can take over. */
-export type SlotName =
-  | 'summary'
-  | 'memory.extract'
-  | 'memory.recall'
-  | 'memory.embed'
-  | 'memory.keywords'
-  | 'relations'
-  | 'scene.prompt'
-  | 'threads'
-  | 'storyPlan.create'
-  | 'storyPlan.check'
-  | 'clock'
-  | 'discovery'
-  | 'presence'
-  | 'prompt.block'
-  | 'lorebook.match'
-  | 'speaker.pick'
-  | 'impersonate'
-  | 'scene.trigger'
-  | 'backdrop.prompt'
-  | 'reply.post'
-  | 'prompt.final'
-  | 'card.assist'
-  | 'world.convert'
-  | 'import.format';
+export type SlotName = (typeof SLOT_NAMES)[number];
 
 /** Fields every slot input carries (added by the host's slot runner). */
 export interface SlotInputBase {
@@ -1043,6 +1047,10 @@ export interface Mezzanine {
   };
   /** v3: take over pipeline slots (the manifest declares them in `slots`). */
   slots: {
+    /** v3: the slots this host knows (from the welcome). Older hosts that send no list give []. */
+    available(): SlotName[];
+    /** v3: whether this host knows the slot; false on hosts that send no list. */
+    available(slot: string): boolean;
     /**
      * Register the handler for a slot; returns an unregister function. The host
      * calls the handler when the slot runs and falls back to its built-in step
@@ -1362,6 +1370,16 @@ export async function connect(opts: ConnectOptions = {}): Promise<Mezzanine> {
   }
 
   const apiVersion = typeof welcome.apiVersion === 'number' ? welcome.apiVersion : 1;
+  const hostSlots: string[] = Array.isArray(welcome.slots)
+    ? welcome.slots.filter((slot: unknown): slot is string => typeof slot === 'string')
+    : [];
+
+  function available(): SlotName[];
+  function available(slot: string): boolean;
+  function available(slot?: string): SlotName[] | boolean {
+    if (slot === undefined) return [...hostSlots] as SlotName[];
+    return hostSlots.includes(slot);
+  }
 
   const mz: Mezzanine = {
     addonId: String(welcome.addonId ?? ''),
@@ -1408,6 +1426,7 @@ export async function connect(opts: ConnectOptions = {}): Promise<Mezzanine> {
       on: (name, fn) => onEvent(name, fn),
     },
     slots: {
+      available,
       handle: (slot, handler) => {
         slotHandlers.set(slot, handler as (input: unknown) => unknown);
         // Flush the calls queued before this handler registered.

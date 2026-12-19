@@ -54,7 +54,7 @@ import type {
   ToolDef,
 } from './mezzanine';
 
-import { MezzanineError } from './mezzanine';
+import { MezzanineError, SLOT_NAMES } from './mezzanine';
 
 /** An NPC or location with an optional image, as the mock stores it. */
 interface MockImageEntry {
@@ -487,6 +487,13 @@ export function createMockHost(): MockMezzanine {
 
   const storageKey = (key: string) => storagePrefix + key;
 
+  function available(): SlotName[];
+  function available(slot: string): boolean;
+  function available(slot?: string): SlotName[] | boolean {
+    if (slot === undefined) return [...SLOT_NAMES];
+    return (SLOT_NAMES as readonly string[]).includes(slot);
+  }
+
   // Load blobs persisted by an earlier session (small ones only).
   if (typeof localStorage !== 'undefined') {
     for (let i = 0; i < localStorage.length; i++) {
@@ -734,6 +741,7 @@ export function createMockHost(): MockMezzanine {
     },
 
     slots: {
+      available,
       handle: (slot, handler) => {
         log('slots.handle', { slot });
         mockSlotHandlers.set(slot, handler as (input: unknown) => unknown);
