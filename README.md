@@ -89,6 +89,10 @@ if (mz.supports(2)) {
 
 Users install the `.mzaddon` from **Settings → Addons → Install from file…**, or from a GitHub repo via **Add an addon**.
 
+## Get verified
+
+To get the Verified badge and a place in the **Discover** list, [apply for verification](https://discord.gg/xmERHKqrb5) in the **#addon-verification** forum on our Discord. One post per addon: name and id, repo link, what it does, which permissions and sites it asks for and why, and a screenshot. The checks are listed in [the catalog docs](https://github.com/thatBiologyStudent/mezzanine-roleplay-frontend/blob/main/docs/addons/catalog.md).
+
 ## Docs
 
 Addon API reference and guides: <https://github.com/thatBiologyStudent/mezzanine-roleplay-frontend/blob/main/docs/addons/getting-started.md>
