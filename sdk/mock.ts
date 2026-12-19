@@ -3,6 +3,15 @@
  * no welcome within the timeout). It implements the same `Mezzanine` interface
  * with in-memory fakes so an addon can be developed in a plain browser tab.
  * Every call logs `[mock] method params` to the console.
+ *
+ * Standalone extras: the returned object carries a `mock` namespace with
+ * `runSlot(slot, input)` (calls a registered slot handler directly) and
+ * `emit(name, data)` (fires an event at the addon's listeners). In a browser tab
+ * the object is also exposed as `window.mz`, so the browser console can drive
+ * them: `window.mz.mock.runSlot('scene.prompt', { ... })`.
+ *
+ * `settings.get` returns {} — the mock cannot read the addon's manifest, so
+ * there are no declared defaults to merge (stored values live in mz.storage).
  */
 import type {
   AddonContext,
@@ -16,6 +25,9 @@ import type {
   CardsSetImageParams,
   CharacterCard,
   CurrentChat,
+  CurrentChatMessage,
+  EventName,
+  EventPayloads,
   FileOpenResult,
   GeneratedImage,
   ImageCapabilities,
@@ -26,10 +38,14 @@ import type {
   ImageUpscaleResult,
   LLMMessage,
   LlmChatResult,
+  MemoryEntry,
   Mezzanine,
   NetFetchResult,
   PersonaSummary,
   ProviderDefaults,
+  SlotInputs,
+  SlotName,
+  SlotOutputs,
   TextConnection,
   TextModel,
   Theme,
@@ -360,7 +376,17 @@ async function fakeProgress(
   onProgress(1);
 }
 
-export function createMockHost(): Mezzanine {
+/** The mock host object, with the standalone dev helpers under `mock`. */
+export interface MockMezzanine extends Mezzanine {
+  mock: {
+    /** Call a registered slot handler directly, without Mezzanine. */
+    runSlot<S extends SlotName>(slot: S, input: SlotInputs[S]): Promise<SlotOutputs[S]>;
+    /** Fire an event at the listeners registered with mz.events.on. */
+    emit<K extends EventName>(name: K, data: EventPayloads[K]): void;
+  };
+}
+
+export function createMockHost(): MockMezzanine {
   const cards = demoCards();
   const chats = demoChats();
   const storagePrefix = 'mezzanine-mock:';
@@ -369,6 +395,85 @@ export function createMockHost(): Mezzanine {
   const MAX_PERSISTED_BLOB = 2 * 1024 * 1024;
   const blobs = new Map<string, BlobGetResult>();
   let seq = 0;
+
+  // API v3 fake data: the demo chat has a conversation, memories and a summary.
+  const demoChat = chats[0];
+  const now = Date.now();
+  const chatMessages: CurrentChatMessage[] = [
+    { role: 'user', content: 'The harbour bell rang thirteen tonight.' },
+    { role: 'assistant', content: 'Did you count them yourself, or did the ferryman?' },
+    { role: 'user', content: 'Myself. There were twelve ropes.' },
+  ];
+  const memories: MemoryEntry[] = [
+    {
+      id: 'mem-1',
+      content: 'The harbour bell rings thirteen; nobody will say why.',
+      keywords: ['bell', 'harbour'],
+      pinned: true,
+      source: 'auto',
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'mem-2',
+      content: 'Old Wick is the lamplighter; some lamps stay dark on purpose.',
+      keywords: ['wick', 'lamps'],
+      pinned: false,
+      source: 'auto',
+      createdAt: now + 1,
+      updatedAt: now + 1,
+    },
+    {
+      id: 'mem-3',
+      content: 'Sela reads the wrong tide like a score.',
+      keywords: ['sela', 'tide'],
+      pinned: false,
+      source: 'manual',
+      createdAt: now + 2,
+      updatedAt: now + 2,
+    },
+  ];
+  let chatSummary = 'Sela the tide-singer waits at the Glass Harbour as the bell rings thirteen.';
+  const chatRelations = [
+    { key: 'npc-wick', note: 'Old Wick knows which lamps stay dark on purpose.', updatedAt: now },
+    { key: 'npc-sela', note: 'Sela reads the wrong tide like a score.', updatedAt: now },
+  ];
+
+  // API v3 registries: slot handlers and event listeners.
+  const mockSlotHandlers = new Map<string, (input: unknown) => unknown | Promise<unknown>>();
+  const mockEventListeners = new Map<string, Set<(data: unknown) => void>>();
+
+  function onMockEvent(name: string, fn: (data: never) => void): () => void {
+    let set = mockEventListeners.get(name);
+    if (!set) {
+      set = new Set();
+      mockEventListeners.set(name, set);
+    }
+    const listener = fn as (data: unknown) => void;
+    set.add(listener);
+    return () => {
+      set.delete(listener);
+    };
+  }
+
+  function findDemoChat(chatId: string): boolean {
+    return demoChat !== undefined && demoChat.id === chatId;
+  }
+
+  function mockChat(limit = 200): CurrentChat | null {
+    if (!demoChat) return null;
+    const card = cards.find((c) => c.id === demoChat.cardId);
+    return {
+      chatId: demoChat.id,
+      cardId: demoChat.cardId,
+      cardName: card?.name ?? demoChat.title,
+      messages: chatMessages.slice(-limit),
+    };
+  }
+
+  function notFound(what: string): MezzanineError {
+    return new MezzanineError('not_found', `${what} not found.`);
+  }
 
   const storageKey = (key: string) => storagePrefix + key;
 
@@ -390,10 +495,10 @@ export function createMockHost(): Mezzanine {
     addonId: 'com.example.namegen',
     permissions: ['llm.chat', 'images.generate', 'cards.read', 'cards.write', 'personas.read', 'chat.read'],
     network: [],
-    apiVersion: 2,
+    apiVersion: 3,
     isStandalone: true,
 
-    supports: (version) => 2 >= version,
+    supports: (version) => 3 >= version,
 
     context: async () => {
       const ctx = mockContext();
@@ -529,7 +634,102 @@ export function createMockHost(): Mezzanine {
     chat: {
       current: async (): Promise<CurrentChat | null> => {
         log('chat.current', {});
-        return null;
+        return mockChat();
+      },
+      get: async (params): Promise<CurrentChat> => {
+        log('chat.get', params);
+        if (!findDemoChat(params.chatId)) throw notFound('Chat');
+        return mockChat(params.limit ?? 200)!;
+      },
+      state: async (chatId) => {
+        log('chat.state', { chatId });
+        if (!findDemoChat(chatId)) throw notFound('Chat');
+        return {
+          summary: chatSummary,
+          summaryMaxWords: 80,
+          messageCount: chatMessages.length,
+          relations: chatRelations,
+        };
+      },
+      setState: async (params) => {
+        log('chat.setState', { chatId: params.chatId, summary: params.summary.slice(0, 80) });
+        if (!findDemoChat(params.chatId)) throw notFound('Chat');
+        chatSummary = params.summary;
+        return { ok: true };
+      },
+    },
+
+    memory: {
+      list: async (chatId): Promise<MemoryEntry[]> => {
+        log('memory.list', { chatId });
+        if (!findDemoChat(chatId)) throw notFound('Chat');
+        return memories
+          .slice()
+          .sort((a, b) => a.createdAt - b.createdAt)
+          .slice(0, 2000);
+      },
+      add: async (params): Promise<{ id: string }> => {
+        log('memory.add', { chatId: params.chatId, content: params.content.slice(0, 80) });
+        if (!findDemoChat(params.chatId)) throw notFound('Chat');
+        const content = params.content.trim();
+        if (!content || content.length > 4000) {
+          throw new MezzanineError('bad_request', 'content must be 1–4000 characters.');
+        }
+        const entry: MemoryEntry = {
+          id: `mem-${++seq}`,
+          content,
+          keywords: params.keywords ?? [],
+          pinned: params.pinned === true,
+          source: 'auto',
+          addonId: 'com.example.namegen',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        memories.push(entry);
+        return { id: entry.id };
+      },
+      update: async (params): Promise<{ ok: true }> => {
+        log('memory.update', { chatId: params.chatId, id: params.id });
+        if (!findDemoChat(params.chatId)) throw notFound('Chat');
+        const entry = memories.find((m) => m.id === params.id);
+        if (!entry) throw new MezzanineError('not_found', 'Memory not found in this chat.');
+        if (params.content !== undefined) entry.content = params.content;
+        if (params.keywords !== undefined) entry.keywords = params.keywords;
+        if (params.pinned !== undefined) entry.pinned = params.pinned;
+        entry.updatedAt = Date.now();
+        return { ok: true };
+      },
+      remove: async (params): Promise<{ ok: true }> => {
+        log('memory.remove', { chatId: params.chatId, id: params.id });
+        if (!findDemoChat(params.chatId)) throw notFound('Chat');
+        const index = memories.findIndex((m) => m.id === params.id);
+        if (index < 0) throw new MezzanineError('not_found', 'Memory not found in this chat.');
+        memories.splice(index, 1);
+        return { ok: true };
+      },
+    },
+
+    settings: {
+      // The mock cannot read the addon's manifest, so there are no declared
+      // defaults to merge: this returns {}.
+      get: async (chatId): Promise<Record<string, unknown>> => {
+        log('settings.get', { chatId: chatId ?? null });
+        return {};
+      },
+      onChange: (fn) => onMockEvent('settings.changed', fn),
+    },
+
+    events: {
+      on: (name, fn) => onMockEvent(name, fn),
+    },
+
+    slots: {
+      handle: (slot, handler) => {
+        log('slots.handle', { slot });
+        mockSlotHandlers.set(slot, handler as (input: unknown) => unknown);
+        return () => {
+          mockSlotHandlers.delete(slot);
+        };
       },
     },
 
@@ -792,5 +992,29 @@ export function createMockHost(): Mezzanine {
     },
   };
 
-  return mz;
+  const mock: MockMezzanine = {
+    ...mz,
+    mock: {
+      runSlot: async (slot, input) => {
+        const handler = mockSlotHandlers.get(slot);
+        if (!handler) {
+          throw new MezzanineError('failed', `No handler for ${slot}. Register one with mz.slots.handle first.`);
+        }
+        log(`mock.runSlot(${slot})`, input);
+        return (await handler(input)) as SlotOutputs[typeof slot];
+      },
+      emit: (name, data) => {
+        log(`mock.emit(${name})`, data);
+        const set = mockEventListeners.get(name);
+        if (set) for (const fn of [...set]) fn(data);
+      },
+    },
+  };
+
+  if (typeof window !== 'undefined') {
+    // Console access in standalone mode: window.mz.mock.runSlot('scene.prompt', { ... }).
+    (window as unknown as { mz: MockMezzanine }).mz = mock;
+  }
+
+  return mock;
 }

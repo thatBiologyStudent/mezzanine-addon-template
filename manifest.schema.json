@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/thatBiologyStudent/mezzanine-addon-template/manifest.schema.json",
   "title": "Mezzanine addon manifest",
-  "description": "Matches the validator in Mezzanine's src-tauri/src/addons/manifest.rs (API version 1). Unknown fields are tolerated by the host. Editor assistance only: scripts/check.mjs implements the exact rules (including the IP and reserved-host rejections this schema cannot express).",
+  "description": "Matches the validator in Mezzanine's src-tauri/src/addons/manifest.rs (API versions 1 and 2). Unknown fields are tolerated by the host. Editor assistance only: scripts/check.mjs implements the exact rules for the v1 fields (including the IP and reserved-host rejections this schema cannot express); the app validates the extension fields too.",
   "type": "object",
   "required": ["id", "name", "version", "apiVersion", "author"],
   "properties": {
@@ -18,7 +18,10 @@
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$",
       "description": "Semver x.y.z, optional -pre suffix."
     },
-    "apiVersion": { "const": 1 },
+    "apiVersion": {
+      "enum": [1, 2],
+      "description": "1 for apps, 2 for background extensions (slots, events, settings). Current Mezzanine speaks addon API v3; the manifest apiVersion is 2."
+    },
     "minMezzanine": {
       "type": "string",
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
@@ -30,7 +33,18 @@
     "permissions": {
       "type": "array",
       "items": {
-        "enum": ["llm.chat", "images.generate", "cards.read", "cards.write", "personas.read", "chat.read"]
+        "enum": [
+          "llm.chat",
+          "images.generate",
+          "cards.read",
+          "cards.write",
+          "personas.read",
+          "chat.read",
+          "memory.read",
+          "memory.write",
+          "pipeline.provide",
+          "prompt.write"
+        ]
       },
       "uniqueItems": true
     },
@@ -43,6 +57,75 @@
       },
       "description": "Bare hostnames, optional leading *. No scheme, path or port; no IPs except localhost; never *.localhost.",
       "uniqueItems": true
+    },
+    "background": {
+      "type": "boolean",
+      "description": "Run as a background extension: the host keeps your frame alive to answer slot calls and events. Requires apiVersion 2."
+    },
+    "slots": {
+      "type": "array",
+      "items": {
+        "enum": ["summary", "memory.extract", "memory.recall", "memory.embed", "memory.keywords", "relations", "scene.prompt"]
+      },
+      "uniqueItems": true,
+      "description": "Pipeline slots this addon takes over (mz.slots.handle). Each slot needs pipeline.provide plus the slot's own permissions; requires apiVersion 2 and background true."
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "enum": ["chat.opened", "message.added", "reply.finished", "message.edited", "message.deleted", "chat.rewound", "summary.updated", "memories.changed"]
+      },
+      "uniqueItems": true,
+      "description": "Pipeline events this addon listens to (mz.events.on). Every event needs chat.read; summary.updated and memories.changed also need memory.read. Requires apiVersion 2 and background true."
+    },
+    "settings": {
+      "type": "array",
+      "maxItems": 50,
+      "description": "Settings Mezzanine renders itself for this addon (mz.settings.get). Ids must be unique. Requires apiVersion 2.",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "type"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$", "description": "Letters, digits, . _ - ; 1-64 characters. Unique within the manifest." },
+          "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "help": { "type": "string", "description": "Muted help text under the field." },
+          "type": { "enum": ["boolean", "number", "select", "text", "textarea", "connection"] },
+          "default": { "description": "The declared default; its JSON type must match the kind (boolean / number / string). For select it must be one of the option values; for number it must lie within min..max." },
+          "min": { "type": "number", "description": "number only; must not exceed max." },
+          "max": { "type": "number", "description": "number only." },
+          "step": { "type": "number", "description": "number only; values are rounded to step multiples from min (or 0)." },
+          "options": {
+            "type": "array",
+            "description": "select only: at least one option; the default must equal one option value.",
+            "items": {
+              "type": "object",
+              "required": ["value", "label"],
+              "properties": {
+                "value": { "type": "string" },
+                "label": { "type": "string" }
+              }
+            }
+          },
+          "maxLength": { "type": "integer", "minimum": 1, "maximum": 10000, "description": "text/textarea only." },
+          "scope": { "enum": ["global", "chat"], "description": "chat allows a per-chat override in the chat's Addons tab." },
+          "section": { "type": "string", "description": "Groups fields under a heading in the Settings UI." },
+          "slot": {
+            "enum": ["summary", "memory.extract", "memory.recall", "memory.embed", "memory.keywords", "relations", "scene.prompt"],
+            "description": "Must be one of this manifest's own slots."
+          },
+          "connection": { "enum": ["text", "image"], "description": "connection type only: which connection kind the user picks." }
+        },
+        "allOf": [
+          {
+            "if": { "required": ["type"], "properties": { "type": { "const": "select" } } },
+            "then": { "properties": { "options": { "minItems": 1 } } }
+          },
+          {
+            "if": { "required": ["type"], "properties": { "type": { "const": "connection" } } },
+            "then": { "required": ["connection"] }
+          }
+        ]
+      }
     },
     "contributes": {
       "type": "object",
@@ -81,5 +164,19 @@
       }
     },
     "repository": { "type": "string" }
-  }
+  },
+  "allOf": [
+    {
+      "description": "background, slots, events and settings need apiVersion 2.",
+      "if": {
+        "anyOf": [
+          { "required": ["background"], "properties": { "background": { "const": true } } },
+          { "required": ["slots"], "properties": { "slots": { "minItems": 1 } } },
+          { "required": ["events"], "properties": { "events": { "minItems": 1 } } },
+          { "required": ["settings"], "properties": { "settings": { "minItems": 1 } } }
+        ]
+      },
+      "then": { "properties": { "apiVersion": { "const": 2 } } }
+    }
+  ]
 }

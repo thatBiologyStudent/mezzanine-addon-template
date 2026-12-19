@@ -17,7 +17,7 @@ To run it inside Mezzanine: **Settings → Addons → Developer**, enter `http:/
 
 ## Project layout
 
-- `sdk/mezzanine.ts` — the SDK: `connect()` plus typed wrappers for every API method (v1 and v2). One dependency-free file; copy it into any project.
+- `sdk/mezzanine.ts` — the SDK: `connect()` plus typed wrappers for every API method (v1–v3). One dependency-free file; copy it into any project.
 - `sdk/mock.ts` — the mock host used standalone.
 - `ui/` — Mezzanine's design tokens and tiny DOM helpers (optional).
 - `src/` — the example app.
@@ -80,6 +80,38 @@ if (mz.supports(2)) {
   // API v1 host: plain mz.llm.chat / mz.images.generate only
 }
 ```
+
+## Extensions (API v3)
+
+An **extension** runs in the background instead of opening a page: set
+`"background": true` and `"apiVersion": 2` in the manifest, and declare `slots`
+and/or `events` plus the permissions each one needs. When the extension is on,
+Mezzanine calls your slot handlers instead of its built-in steps — and falls
+back to the built-in step per call when yours fails.
+
+```json
+"slots": ["scene.prompt"],
+"events": ["reply.finished"],
+"permissions": ["pipeline.provide", "chat.read"]
+```
+
+```ts
+const mz = await connect();
+if (mz.supports(3)) {
+  mz.slots.handle('scene.prompt', (input) => ({
+    prompt: `A cinematic still: ${input.moment}`,
+    negativePrompt: 'blurry, low detail',
+  }));
+  mz.events.on('reply.finished', ({ chatId }) => console.log('reply done', chatId));
+}
+```
+
+Standalone, the mock host exposes the same things: register a handler with
+`mz.slots.handle`, then call it from the browser console with
+`window.mz.mock.runSlot('scene.prompt', { ... })`.
+
+Full reference: **Extensions (API v3)** in the Mezzanine repo's
+[addon docs](https://github.com/thatBiologyStudent/mezzanine-roleplay-frontend/blob/main/docs/addons/api.md).
 
 ## Release
 

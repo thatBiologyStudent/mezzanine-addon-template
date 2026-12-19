@@ -12,7 +12,7 @@
  * structured-cloneable JSON; images cross as base64 data URLs.
  */
 
-export const SDK_VERSION = 'mezzanine-sdk/1.2.0';
+export const SDK_VERSION = 'mezzanine-sdk/1.3.0';
 
 export type ErrorCode =
   | 'unknown_method'
@@ -20,7 +20,9 @@ export type ErrorCode =
   | 'bad_request'
   | 'failed'
   | 'too_large'
-  | 'cancelled';
+  | 'cancelled'
+  | 'timeout'
+  | 'not_found';
 
 /** Every failed call rejects with this. `code` is the protocol's error code. */
 export class MezzanineError extends Error {
@@ -230,7 +232,7 @@ export interface LlmChatParams {
   /** Stream the reply through onDelta as well as returning the full text. */
   stream?: boolean;
   /** Which of the user's text connections to use. */
-  task?: 'creation' | 'utility';
+  task?: 'creation' | 'utility' | 'scene_prompt';
   /** v2: run on this connection (see llm.connections). */
   connectionId?: string;
   /** v2: run this model. */
@@ -492,6 +494,179 @@ export interface NetFetchResult {
 }
 
 // ---------------------------------------------------------------------------
+// API v3 types (hosts with apiVersion >= 3: background addons, slots, events).
+// ---------------------------------------------------------------------------
+
+/** A pipeline slot a background addon can take over. */
+export type SlotName =
+  | 'summary'
+  | 'memory.extract'
+  | 'memory.recall'
+  | 'memory.embed'
+  | 'memory.keywords'
+  | 'relations'
+  | 'scene.prompt';
+
+/** Fields every slot input carries (added by the host's slot runner). */
+export interface SlotInputBase {
+  /** The chat the slot runs for, or null when no chat is open. */
+  chatId: string | null;
+  /** The addon's effective settings: declared defaults plus the stored values. */
+  settings: Record<string, unknown>;
+}
+
+/** One memory as slot inputs see it. */
+export interface SlotMemory {
+  id: string;
+  content: string;
+  keywords: string[];
+}
+
+/** The input of each slot, passed to the handler registered with mz.slots.handle. */
+export interface SlotInputs {
+  summary: SlotInputBase & {
+    previousSummary: string;
+    /** The recent messages as "Speaker: text" lines. */
+    recentTranscript: string;
+    /** The chat's summary length target in words. */
+    maxWords: number;
+    messageCount: number;
+  };
+  'memory.extract': SlotInputBase & {
+    recentTranscript: string;
+    existingMemories: SlotMemory[];
+    messageCount: number;
+  };
+  'memory.recall': SlotInputBase & {
+    /** The recent messages as "role: text" lines — the query to recall for. */
+    recentText: string;
+    memories: (SlotMemory & { pinned: boolean })[];
+    /** How many non-pinned memories the reply may use. */
+    limit: number;
+    /** Meaning scores per memory id from the memory.embed step, or null. */
+    similarity: Record<string, number> | null;
+  };
+  'memory.embed': SlotInputBase & {
+    /** The recent messages as "role: text" lines, cut to the last 4000 characters. */
+    query: string;
+    /** The non-pinned memories (pinned ones are always included anyway). */
+    memories: SlotMemory[];
+  };
+  'memory.keywords': SlotInputBase & {
+    memories: SlotMemory[];
+  };
+  relations: SlotInputBase & {
+    userName: string;
+    worldName: string;
+    people: { name: string; previous: string }[];
+    previousProgress: string;
+    recentTranscript: string;
+  };
+  'scene.prompt': SlotInputBase & {
+    /** The moment to depict (the story model's own scene_image prompt). */
+    moment: string;
+    recentText: string;
+    /** Everyone who can be on screen, described by look. */
+    cast: { name: string; look: string }[];
+    persona: { name: string; look: string };
+    location: { name: string; description: string } | null;
+    artStyle: { id: string; label: string; prompt: string } | null;
+    imageBackend: string;
+    /** True when the image backend wants tag-style prompts. */
+    tagBased: boolean;
+  };
+}
+
+/**
+ * The output of each slot handler. The host validates and cleans it: strings are
+ * trimmed and cut to their limits, empty items dropped, embed scores clamped to
+ * 0–1. A wrong shape makes the host fall back to its built-in step.
+ */
+export interface SlotOutputs {
+  summary: { summary: string };
+  'memory.extract': { memories: { content: string; keywords?: string[] }[] };
+  'memory.recall': { ids: string[]; reasons?: Record<string, string> };
+  'memory.embed': { scores: Record<string, number> };
+  'memory.keywords': { keywords: Record<string, string[]> };
+  relations: { relations: Record<string, string>; progress?: string };
+  'scene.prompt': { prompt: string; negativePrompt?: string; keepArtStyle?: boolean };
+}
+
+/** The pipeline events an extension can listen to, plus settings.changed. */
+export interface EventPayloads {
+  'chat.opened': { chatId: string; cardId: string };
+  'message.added': { chatId: string; messageId: string; role: 'user' };
+  'reply.finished': { chatId: string; messageId: string };
+  'message.edited': { chatId: string; messageId: string };
+  'message.deleted': { chatId: string; messageId: string };
+  'chat.rewound': { chatId: string; messageCount: number };
+  'summary.updated': { chatId: string; by: string | null };
+  'memories.changed': { chatId: string; added: number };
+  /** The addon's settings were changed in Settings or in a chat's Addons tab. */
+  'settings.changed': { chatId: string | null };
+}
+
+/** Every event name mz.events.on accepts. */
+export type EventName = keyof EventPayloads;
+
+/** One memory as the memory methods see it (camelCase). */
+export interface MemoryEntry {
+  id: string;
+  content: string;
+  keywords: string[];
+  pinned: boolean;
+  source: 'auto' | 'manual';
+  /** The extension that wrote it, when it was written by one. */
+  addonId?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface MemoryAddParams {
+  chatId: string;
+  /** 1–4000 characters. */
+  content: string;
+  /** Up to 20 strings of 1–60 characters each. */
+  keywords?: string[];
+  /** Pinned memories always go into a reply, unscored. */
+  pinned?: boolean;
+}
+
+export interface MemoryUpdateParams {
+  chatId: string;
+  id: string;
+  content?: string;
+  keywords?: string[];
+  pinned?: boolean;
+}
+
+export interface MemoryRemoveParams {
+  chatId: string;
+  id: string;
+}
+
+export interface ChatGetParams {
+  chatId: string;
+  /** 1–200, default 200. */
+  limit?: number;
+}
+
+/** The chat's story state (mz.chat.state). */
+export interface ChatState {
+  summary: string;
+  summaryMaxWords: number;
+  /** The active branch length in messages. */
+  messageCount: number;
+  relations: { key: string; note: string; updatedAt: number }[];
+}
+
+export interface ChatSetStateParams {
+  chatId: string;
+  /** At most 20000 characters. */
+  summary: string;
+}
+
+// ---------------------------------------------------------------------------
 // The Mezzanine object.
 // ---------------------------------------------------------------------------
 
@@ -500,12 +675,12 @@ export interface Mezzanine {
   readonly permissions: string[];
   /** The sites the user granted (checked by net.fetch). */
   readonly network: string[];
-  /** The host's API version: 2 on current Mezzanine, 1 on older hosts. */
+  /** The host's API version: 3 on current Mezzanine, 2 or 1 on older hosts. */
   readonly apiVersion: number;
   /** True when running against the mock host (outside Mezzanine). */
   readonly isStandalone: boolean;
 
-  /** True when the host's API version is at least `version` — feature-detect v2 calls. */
+  /** True when the host's API version is at least `version` — feature-detect v2/v3 calls. */
   supports(version: number): boolean;
 
   /** Why the host opened the addon, or null when opened plainly. */
@@ -534,6 +709,43 @@ export interface Mezzanine {
   };
   chat: {
     current(): Promise<CurrentChat | null>;
+    /** v3: any chat's visible branch, like current() but for a given chatId. */
+    get(params: ChatGetParams): Promise<CurrentChat>;
+    /** v3: the chat's story state — summary, relations, message count. Needs memory.read. */
+    state(chatId: string): Promise<ChatState>;
+    /** v3: write the chat's rolling summary (a state snapshot is stored too). Needs memory.write. */
+    setState(params: ChatSetStateParams): Promise<{ ok: true }>;
+  };
+  /** v3: the chat's memories. list needs memory.read; add/update/remove need memory.write. */
+  memory: {
+    list(chatId: string): Promise<MemoryEntry[]>;
+    add(params: MemoryAddParams): Promise<{ id: string }>;
+    update(params: MemoryUpdateParams): Promise<{ ok: true }>;
+    remove(params: MemoryRemoveParams): Promise<{ ok: true }>;
+  };
+  /** v3: the addon's own declared settings (no permission needed). */
+  settings: {
+    /** The effective settings for this addon, optionally for one chat. */
+    get(chatId?: string): Promise<Record<string, unknown>>;
+    /** Subscribe to setting changes; returns an unsubscribe function. */
+    onChange(fn: (data: EventPayloads['settings.changed']) => void): () => void;
+  };
+  /** v3: pipeline events the manifest declares in `events` (plus settings.changed). */
+  events: {
+    on<K extends EventName>(name: K, fn: (data: EventPayloads[K]) => void): () => void;
+  };
+  /** v3: take over pipeline slots (the manifest declares them in `slots`). */
+  slots: {
+    /**
+     * Register the handler for a slot; returns an unregister function. The host
+     * calls the handler when the slot runs and falls back to its built-in step
+     * when the handler throws, times out or returns an invalid output. Slot calls
+     * that arrive before the handler registers are queued for up to 10 seconds.
+     */
+    handle<S extends SlotName>(
+      slot: S,
+      handler: (input: SlotInputs[S]) => SlotOutputs[S] | Promise<SlotOutputs[S]>
+    ): () => void;
   };
   llm: {
     chat(
@@ -686,6 +898,76 @@ export async function connect(opts: ConnectOptions = {}): Promise<Mezzanine> {
   const pending = new Map<string, PendingCall>();
   let seq = 0;
 
+  // API v3: slot handlers, queued slot calls and event listeners.
+  const slotHandlers = new Map<string, (input: unknown) => unknown | Promise<unknown>>();
+  const eventListeners = new Map<string, Set<(data: unknown) => void>>();
+  /** Slot calls that arrived before a handler for their slot registered. */
+  const queuedSlots = new Map<
+    string,
+    { id: string; slot: string; input: unknown; timer: ReturnType<typeof setTimeout> }
+  >();
+
+  function postToHost(msg: Record<string, unknown>): void {
+    window.parent.postMessage({ mz: MZ, ...msg }, '*');
+  }
+
+  async function answerSlot(id: string, slot: string, input: unknown): Promise<void> {
+    const handler = slotHandlers.get(slot);
+    if (!handler) return;
+    try {
+      const output = await handler(input);
+      postToHost({ kind: 'slotResult', id, ok: true, output: output === undefined ? null : output });
+    } catch (err) {
+      postToHost({
+        kind: 'slotResult',
+        id,
+        ok: false,
+        error: { code: 'addon_error', message: err instanceof Error ? err.message : String(err) },
+      });
+    }
+  }
+
+  function onEvent(name: string, fn: (data: never) => void): () => void {
+    let set = eventListeners.get(name);
+    if (!set) {
+      set = new Set();
+      eventListeners.set(name, set);
+    }
+    const listener = fn as (data: unknown) => void;
+    set.add(listener);
+    return () => {
+      set.delete(listener);
+    };
+  }
+
+  function handleSlotCall(id: unknown, slot: unknown, input: unknown): void {
+    if (typeof id !== 'string' || typeof slot !== 'string') return;
+    if (slotHandlers.has(slot)) {
+      void answerSlot(id, slot, input);
+      return;
+    }
+    if (queuedSlots.has(id)) return;
+    // The host may call a slot right after the hello, before this addon registered
+    // its handler. Queue the call for up to 10 s, then answer not_available.
+    const timer = setTimeout(() => {
+      queuedSlots.delete(id);
+      postToHost({
+        kind: 'slotResult',
+        id,
+        ok: false,
+        error: { code: 'not_available', message: `No handler for ${slot}.` },
+      });
+    }, 10_000);
+    queuedSlots.set(id, { id, slot, input, timer });
+  }
+
+  function handleEvent(name: unknown, data: unknown): void {
+    if (typeof name !== 'string') return;
+    const set = eventListeners.get(name);
+    if (!set) return;
+    for (const fn of [...set]) fn(data);
+  }
+
   window.addEventListener('message', (event: MessageEvent) => {
     // Only the host frame may answer; event.origin is "null" for every addon
     // and is never used for trust.
@@ -721,6 +1003,12 @@ export async function connect(opts: ConnectOptions = {}): Promise<Mezzanine> {
             typeof progress.preview === 'string' ? progress.preview : undefined
           );
       }
+    } else if (data.kind === 'slot') {
+      handleSlotCall(data.id, data.slot, data.input);
+    } else if (data.kind === 'event') {
+      // Pipeline events and settings.changed (llm.delta/images.progress are
+      // matched to their calls above).
+      handleEvent(data.name, data.data);
     }
   });
 
@@ -792,6 +1080,38 @@ export async function connect(opts: ConnectOptions = {}): Promise<Mezzanine> {
     },
     chat: {
       current: () => call('chat.current', {}) as Promise<CurrentChat | null>,
+      get: (params) => call('chat.get', params) as Promise<CurrentChat>,
+      state: (chatId) => call('chat.state', { chatId }) as Promise<ChatState>,
+      setState: (params) => call('chat.setState', params) as Promise<{ ok: true }>,
+    },
+    memory: {
+      list: (chatId) => call('memory.list', { chatId }) as Promise<MemoryEntry[]>,
+      add: (params) => call('memory.add', params) as Promise<{ id: string }>,
+      update: (params) => call('memory.update', params) as Promise<{ ok: true }>,
+      remove: (params) => call('memory.remove', params) as Promise<{ ok: true }>,
+    },
+    settings: {
+      get: (chatId) =>
+        call('settings.get', chatId === undefined ? {} : { chatId }) as Promise<Record<string, unknown>>,
+      onChange: (fn) => onEvent('settings.changed', fn),
+    },
+    events: {
+      on: (name, fn) => onEvent(name, fn),
+    },
+    slots: {
+      handle: (slot, handler) => {
+        slotHandlers.set(slot, handler as (input: unknown) => unknown);
+        // Flush the calls queued before this handler registered.
+        for (const queued of [...queuedSlots.values()]) {
+          if (queued.slot !== slot) continue;
+          clearTimeout(queued.timer);
+          queuedSlots.delete(queued.id);
+          void answerSlot(queued.id, queued.slot, queued.input);
+        }
+        return () => {
+          slotHandlers.delete(slot);
+        };
+      },
     },
     llm: {
       chat: ({ onDelta, signal, ...params }) =>

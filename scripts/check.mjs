@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Validates manifest.json with the same rules as Mezzanine's Rust validator
 // (src-tauri/src/addons/manifest.rs) plus the package limits from install.rs,
-// and checks the built dist/ folder. Plain-language errors; exit code 1 on any.
+// and checks the built dist/ folder. The API v2 extension fields
+// (background/slots/events/settings) are validated by the app only, not here.
+// Plain-language errors; exit code 1 on any.
 //
 // Usage: node scripts/check.mjs
 import fs from 'node:fs';
@@ -16,6 +18,10 @@ export const KNOWN_PERMISSIONS = [
   'cards.write',
   'personas.read',
   'chat.read',
+  'memory.read',
+  'memory.write',
+  'pipeline.provide',
+  'prompt.write',
 ];
 
 // install.rs: pub const MAX_UNPACKED_BYTES = 50 MB; MAX_ENTRIES = 2000.
@@ -97,8 +103,8 @@ export function validateManifest(manifest) {
   }
   checkId(manifest.id, errors);
   checkVersion(manifest.version, 'version', errors);
-  if (manifest.apiVersion !== 1) {
-    errors.push('apiVersion must be 1 (this addon needs a newer Mezzanine)');
+  if (manifest.apiVersion !== 1 && manifest.apiVersion !== 2) {
+    errors.push('apiVersion must be 1 or 2 (this addon needs a newer Mezzanine)');
   }
   if (manifest.minMezzanine !== undefined) {
     checkVersion(manifest.minMezzanine, 'minMezzanine', errors);
