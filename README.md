@@ -228,7 +228,7 @@ npm run build && npm run pack
 A ready-built package is attached to the [`wid-v0.2.0` release](https://github.com/thatBiologyStudent/mezzanine-addon-template/releases):
 download `io.github.thatbiologystudent.worldinfodrawer-0.2.0.mzaddon` and
 install it via **Settings → Addons → Install from file…** (it is also listed
-in Mezzanine's Discover catalog; requires Mezzanine 0.10.0+ for the
+in Mezzanine's Discover catalog; requires Mezzanine 0.10.1+ for the
 standalone-lorebooks API). See the example's own
 [README](examples/world-info-drawer/README.md) for restore instructions and
 the list of SillyTavern features that have no Mezzanine equivalent.

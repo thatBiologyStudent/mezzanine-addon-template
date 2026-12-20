@@ -76,15 +76,15 @@ Install the packed `.mzaddon` in Mezzanine via **Settings → Addons → Install
 from file…** — or download a ready-built one from the
 [releases page](https://github.com/thatBiologyStudent/mezzanine-addon-template/releases)
 (asset `io.github.thatbiologystudent.worldinfodrawer-0.2.0.mzaddon`, tag
-`wid-v0.2.0`). Requires **Mezzanine 0.10.0 or newer** (the manifest's
-`minMezzanine`) for the standalone-lorebooks API; on older hosts only the
-card-attached lorebooks are listed. Always test the packed build: developer
+`wid-v0.2.0`). Requires **Mezzanine 0.10.1 or newer** (the manifest's
+`minMezzanine`) for the standalone-lorebooks API; older hosts refuse the
+install with a clear version message. Always test the packed build: developer
 mode does not enforce the addon CSP.
 
 ## Not ported (no Mezzanine equivalent)
 
 Chat/persona-attached lorebook source icons (standalone lorebooks are exposed
-via `mz.lorebooks.*` since Mezzanine 0.10.0, but chat/persona-attached books
+via `mz.lorebooks.*` since Mezzanine 0.10.1, but chat/persona-attached books
 are not); filters/columns for entry fields the host's card
 parser drops on save (`keysecondary`, `position`, `depth`, `sticky`,
 `cooldown`, `automationId`, `characterFilter`, recursion flags,

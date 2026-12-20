@@ -1059,7 +1059,7 @@ export interface Mezzanine {
     setImage(params: CardsSetImageParams): Promise<{ ok: true }>;
   };
   /**
-   * Standalone lorebooks (Mezzanine 0.10.0+). list/get need lorebooks.read,
+   * Standalone lorebooks (Mezzanine 0.10.1+). list/get need lorebooks.read,
    * save needs lorebooks.write. Card-attached lorebooks are still read through
    * cards.get (data.character_book).
    */

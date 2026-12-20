@@ -4,7 +4,7 @@
   "name": "World Info Drawer",
   "version": "0.2.0",
   "apiVersion": 2,
-  "minMezzanine": "0.10.0",
+  "minMezzanine": "0.10.1",
   "author": "thatBiologyStudent (port); original: LenAnderson & Lazuli",
   "description": "Port of the SillyTavern World Info Drawer extension: browse every card lorebook and standalone lorebook in one place and edit entries (name, keys, content, enabled, constant, priority).",
   "icon": "icon.png",
