@@ -19,9 +19,11 @@ built by thatBiologyStudent.
 ## What it does
 
 - **Book browser** — lists every card (character and world) with its lorebook
-  (`mz.cards.list` + `cards.get`), with search, refresh, collapse/expand all,
-  and **folders** (create/rename/delete, per-book assignment, import/export
-  folder sets as JSON via the user's file dialogs).
+  (`mz.cards.list` + `cards.get`) plus the **standalone lorebooks**
+  (`mz.lorebooks.list` + `lorebooks.get`), marked with a "standalone" badge,
+  with search, refresh, collapse/expand all, and **folders** (create/rename/
+  delete, per-book assignment, import/export folder sets as JSON via the
+  user's file dialogs).
 - **Entry list and editor** — add, delete, reorder and edit the fields
   Mezzanine keeps on a card: **name, keys, content, enabled, constant,
   priority**. Multi-select (Ctrl/Shift) with **Move to… / Copy to…** another
@@ -33,10 +35,12 @@ built by thatBiologyStudent.
   (stored in `mz.storage`, because the host's card parser drops entry
   `extensions` on save).
 - **Save flow** — every change is a read-modify-write of the whole card via
-  `mz.cards.save`, serialized per card; dirty tracking with an unsaved-changes
-  guard; success/error toasts.
+  `mz.cards.save` (or of the whole lorebook via `mz.lorebooks.save` for
+  standalone books), serialized per book; dirty tracking with an
+  unsaved-changes guard; success/error toasts.
 - **Card action launch** — the "Edit lorebook" button on a card opens the
-  addon straight into that book; **New world card** creates one.
+  addon straight into that book; **New world card** creates one; **New
+  lorebook** creates a standalone lorebook.
 - **Sorting** — global default (manifest setting) plus per-book override;
   splitter layout persisted in `mz.storage`.
 
@@ -52,11 +56,12 @@ rm -rf src && cp -r examples/world-info-drawer/src src
 
 npm run build && npm run pack
 # pack runs tsc + the manifest/dist checks, then writes
-# release/io.github.thatbiologystudent.worldinfodrawer-0.1.0.mzaddon
+# release/io.github.thatbiologystudent.worldinfodrawer-0.2.0.mzaddon
 ```
 
 `npm run dev` then shows the addon standalone against the mock host (the
-swapped-in `sdk/mock.ts` adds demo lorebooks to the demo cards). Simulate the
+swapped-in `sdk/mock.ts` adds demo lorebooks to the demo cards and two
+standalone lorebooks). Simulate the
 card-action launch with
 `http://localhost:5173/?action=cardAction&cardId=demo-harbour`.
 
@@ -70,14 +75,17 @@ npm run build
 Install the packed `.mzaddon` in Mezzanine via **Settings → Addons → Install
 from file…** — or download a ready-built one from the
 [releases page](https://github.com/thatBiologyStudent/mezzanine-addon-template/releases)
-(asset `io.github.thatbiologystudent.worldinfodrawer-0.1.0.mzaddon`, tag
-`wid-v0.1.0`). Always test the packed build: developer mode does not enforce
-the addon CSP.
+(asset `io.github.thatbiologystudent.worldinfodrawer-0.2.0.mzaddon`, tag
+`wid-v0.2.0`). Requires **Mezzanine 0.10.0 or newer** (the manifest's
+`minMezzanine`) for the standalone-lorebooks API; on older hosts only the
+card-attached lorebooks are listed. Always test the packed build: developer
+mode does not enforce the addon CSP.
 
 ## Not ported (no Mezzanine equivalent)
 
-Chat/persona-attached lorebook source icons (the addon API only exposes
-card-attached lorebooks); filters/columns for entry fields the host's card
+Chat/persona-attached lorebook source icons (standalone lorebooks are exposed
+via `mz.lorebooks.*` since Mezzanine 0.10.0, but chat/persona-attached books
+are not); filters/columns for entry fields the host's card
 parser drops on save (`keysecondary`, `position`, `depth`, `sticky`,
 `cooldown`, `automationId`, `characterFilter`, recursion flags,
 `extensions.*`); third-party extension integrations (Bulk Edit, wiee, STLO);

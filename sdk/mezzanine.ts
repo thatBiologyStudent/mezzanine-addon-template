@@ -12,7 +12,7 @@
  * structured-cloneable JSON; images cross as base64 data URLs.
  */
 
-export const SDK_VERSION = 'mezzanine-sdk/1.8.0';
+export const SDK_VERSION = 'mezzanine-sdk/1.9.0';
 
 export type ErrorCode =
   | 'unknown_method'
@@ -424,6 +424,49 @@ export interface CardsSetImageParams {
   chatId?: string;
   /** png, jpeg or webp image data URL (max 10 MB decoded). */
   image: string;
+}
+
+/** A standalone lorebook summary, as `lorebooks.list` returns it. */
+export interface LorebookSummary {
+  id: string;
+  name: string;
+  description: string;
+  entryCount: number;
+  updatedAt: number;
+}
+
+/** One entry of a standalone lorebook. */
+export type LorebookEntryData = {
+  id: string;
+  name: string;
+  keys: string[];
+  content: string;
+  enabled: boolean;
+  priority: number;
+  constant: boolean;
+};
+
+/** A standalone lorebook's full data (`lorebooks.get`/`lorebooks.save`). */
+export interface LorebookData {
+  name: string;
+  description: string;
+  entries: LorebookEntryData[];
+}
+
+export interface LorebooksGetResult {
+  id: string;
+  book: LorebookData;
+}
+
+export interface LorebooksSaveParams {
+  /** Update this lorebook instead of creating a new one. */
+  id?: string;
+  book: LorebookData;
+}
+
+export interface LorebooksSaveResult {
+  id: string;
+  created: boolean;
 }
 
 export interface PersonaSummary {
@@ -1015,6 +1058,16 @@ export interface Mezzanine {
      */
     setImage(params: CardsSetImageParams): Promise<{ ok: true }>;
   };
+  /**
+   * Standalone lorebooks (Mezzanine 0.10.0+). list/get need lorebooks.read,
+   * save needs lorebooks.write. Card-attached lorebooks are still read through
+   * cards.get (data.character_book).
+   */
+  lorebooks: {
+    list(): Promise<LorebookSummary[]>;
+    get(id: string): Promise<LorebooksGetResult>;
+    save(params: LorebooksSaveParams): Promise<LorebooksSaveResult>;
+  };
   personas: {
     list(): Promise<PersonaSummary[]>;
   };
@@ -1401,6 +1454,11 @@ export async function connect(opts: ConnectOptions = {}): Promise<Mezzanine> {
         call('cards.setPortrait', { id, image }) as Promise<{ ok: true }>,
       images: (id) => call('cards.images', { id }) as Promise<CardsImagesResult>,
       setImage: (params) => call('cards.setImage', params) as Promise<{ ok: true }>,
+    },
+    lorebooks: {
+      list: () => call('lorebooks.list', {}) as Promise<LorebookSummary[]>,
+      get: (id) => call('lorebooks.get', { id }) as Promise<LorebooksGetResult>,
+      save: (params) => call('lorebooks.save', params) as Promise<LorebooksSaveResult>,
     },
     personas: {
       list: () => call('personas.list', {}) as Promise<PersonaSummary[]>,

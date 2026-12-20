@@ -2,9 +2,10 @@
  * The World Info Drawer app: state, host wiring and rendering orchestration.
  *
  * Port of the SillyTavern "World Info Drawer" extension (LenAnderson /
- * Lazuli) to a Mezzanine addon. Lorebooks live on cards here, so the book
- * browser lists cards via `mz.cards.list`/`cards.get` and every change is a
- * read-modify-write of the whole card through `mz.cards.save`.
+ * Lazuli) to a Mezzanine addon. A book is either a card's lorebook (read via
+ * `mz.cards.list`/`cards.get`, written via `mz.cards.save`) or a standalone
+ * lorebook (`mz.lorebooks.*`); both share one entry shape and one book
+ * browser.
  */
 import type { Mezzanine } from '../sdk/mezzanine';
 import { button, inputElement, tabs } from '../ui/components';
@@ -210,6 +211,10 @@ export class App {
         variant: 'secondary',
         onClick: () => void this.createWorldCard(),
       }),
+      button('New lorebook', {
+        variant: 'secondary',
+        onClick: () => void this.createLorebook(),
+      }),
       button('Folders…', {
         variant: 'secondary',
         onClick: () => openFolderManager(this),
@@ -371,10 +376,14 @@ export class App {
   }
 
   async saveBookWithToast(book: Book): Promise<boolean> {
-    // Mirror the host parser before saving: Mezzanine's card parser discards
-    // entries with no content and no keys and defaults empty names, so apply
-    // the same rules in memory to keep the UI consistent with what is stored.
-    const { entries, dropped } = sanitizeEntriesForSave(book.entries);
+    // Mirror the host parser before saving a card book: Mezzanine's card
+    // parser discards entries with no content and no keys and defaults empty
+    // names, so apply the same rules in memory to keep the UI consistent with
+    // what is stored. Standalone lorebooks keep their entries as-is.
+    const { entries, dropped } =
+      book.source === 'card'
+        ? sanitizeEntriesForSave(book.entries)
+        : { entries: book.entries, dropped: 0 };
     book.entries = entries;
     if (dropped > 0) {
       this.toast(
@@ -443,8 +452,9 @@ export class App {
 
   async done(): Promise<void> {
     if (!(await this.guardDirty())) return;
-    const cardId = this.ui.selectedBookId;
-    await this.mz.done(cardId && this.booksById.has(cardId) ? { cardId } : undefined);
+    // Only card books have a card id to hand back; standalone lorebooks do not.
+    const book = this.ui.selectedBookId ? this.booksById.get(this.ui.selectedBookId) : undefined;
+    await this.mz.done(book?.source === 'card' ? { cardId: book.cardId } : undefined);
   }
 
   // -------------------------------------------------------------------------
@@ -710,7 +720,7 @@ export class App {
     const options = this.books.map((b) => ({
       value: b.cardId,
       label: b.cardName,
-      hint: `${b.entries.length} entries${b.cardId === this.ui.selectedBookId ? ' (current)' : ''}`,
+      hint: `${b.entries.length} entries${b.source === 'lorebook' ? ' · standalone' : ''}${b.cardId === this.ui.selectedBookId ? ' (current)' : ''}`,
     }));
     const target = await chooseDialog(
       mode === 'move' ? 'Move entries to…' : 'Copy entries to…',
@@ -972,6 +982,35 @@ export class App {
         },
       });
       this.toast('success', `Created world card "${name}"`);
+      await this.refresh();
+      const book = this.booksById.get(result.id);
+      if (book) {
+        this.ui.collapsedBooks = this.ui.collapsedBooks.filter((id) => id !== result.id);
+        this.ui.selectedBookId = result.id;
+        this.persistUi();
+        this.setView('books');
+        this.bookListEl
+          .querySelector(`[data-card-id="${result.id}"]`)
+          ?.scrollIntoView({ block: 'nearest' });
+      }
+    } catch (err) {
+      this.toast('error', `Could not create "${name}"`, errorMessage(err));
+    }
+  }
+
+  /**
+   * Create a fresh standalone lorebook through `mz.lorebooks.save` without an
+   * id, then reload and open its empty book.
+   */
+  async createLorebook(): Promise<void> {
+    const name = await promptDialog('New lorebook', 'Lorebook name');
+    if (!name) return;
+    if (!(await this.guardDirty())) return;
+    try {
+      const result = await this.mz.lorebooks.save({
+        book: { name, description: '', entries: [] },
+      });
+      this.toast('success', `Created lorebook "${name}"`);
       await this.refresh();
       const book = this.booksById.get(result.id);
       if (book) {

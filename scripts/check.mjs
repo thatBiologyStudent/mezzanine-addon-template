@@ -18,6 +18,8 @@ export const KNOWN_PERMISSIONS = [
   'images.generate',
   'cards.read',
   'cards.write',
+  'lorebooks.read',
+  'lorebooks.write',
   'personas.read',
   'chat.read',
   'memory.read',

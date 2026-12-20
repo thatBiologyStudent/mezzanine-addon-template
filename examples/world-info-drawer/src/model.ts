@@ -1,12 +1,16 @@
 /**
  * Lorebook data model for the World Info Drawer port.
  *
- * In Mezzanine a lorebook lives on a card as `data.character_book.entries`
- * (CCv3). The host's card parser keeps only { id, name, keys, content,
+ * A book is either a card's lorebook (Mezzanine keeps it on the card as
+ * `data.character_book.entries`, CCv3) or a standalone lorebook
+ * (`mz.lorebooks.*`, Mezzanine 0.10.0+). Both expose the same entry fields, so
+ * the addon holds one flat entry shape for both; only the save path differs
+ * (see host.ts). The host's card parser keeps only { id, name, keys, content,
  * enabled, priority, constant } per entry on `cards.save` — everything else
  * a SillyTavern entry carries (keysecondary, position, depth, sticky, …) is
- * dropped. This module normalizes whatever `cards.get` returns into a flat
- * entry shape and serializes back to exactly the fields the host keeps.
+ * dropped. This module normalizes whatever `cards.get`/`lorebooks.get`
+ * returns into a flat entry shape and serializes back to exactly the fields
+ * the host keeps.
  *
  * Field mapping (verified against Mezzanine's card parser):
  *   SillyTavern `uid`      -> `id` (string, kept stable across saves)
@@ -15,7 +19,7 @@
  *   SillyTavern `disable`  -> `enabled` (inverted; `disable !== true`)
  *   `priority`             -> default 10 when missing
  */
-import type { CharacterCard } from '../sdk/mezzanine';
+import type { CharacterCard, LorebookData, LorebookEntryData } from '../sdk/mezzanine';
 
 export type SortMode = 'order' | 'name' | 'recent';
 
@@ -33,22 +37,43 @@ export interface LorebookEntry {
   priority: number;
 }
 
-/** One card's lorebook as the addon holds it in memory. */
-export interface Book {
+/** Fields shared by every book, card-attached or standalone. */
+interface BookBase {
+  /**
+   * The book's key everywhere in the addon (selection, folders, tags, book
+   * meta, collapsed state): the card id for card books, the lorebook id for
+   * standalone books.
+   */
   cardId: string;
+  /** The display name (the card's name, or the lorebook's name). */
   cardName: string;
+  /** Entries in stored order. */
+  entries: LorebookEntry[];
+  /** True when there are in-memory edits not yet written to the host. */
+  dirty: boolean;
+  /** Bumped on every edit; a save only clears `dirty` if no edit landed while it ran. */
+  rev: number;
+}
+
+/** One card's lorebook as the addon holds it in memory. */
+export interface CardBook extends BookBase {
+  source: 'card';
   kind: 'character' | 'world';
   /** The full card as returned by `cards.get` — the base for read-modify-write saves. */
   card: CharacterCard;
   /** Whether the stored `entries` was an array or an object map; preserved on save. */
   entriesShape: 'array' | 'map';
-  /** Entries in stored array order. */
-  entries: LorebookEntry[];
-  /** True when there are in-memory edits not yet written via `cards.save`. */
-  dirty: boolean;
-  /** Bumped on every edit; a save only clears `dirty` if no edit landed while it ran. */
-  rev: number;
 }
+
+/** A standalone lorebook (`mz.lorebooks.*`) as the addon holds it in memory. */
+export interface LorebookBook extends BookBase {
+  source: 'lorebook';
+  kind: 'lorebook';
+  /** The last saved lorebook data — the base for read-modify-write saves. */
+  book: LorebookData;
+}
+
+export type Book = CardBook | LorebookBook;
 
 type RawEntry = Record<string, unknown>;
 
@@ -135,10 +160,11 @@ export function readBookEntries(
 }
 
 /**
- * Serialize one entry to exactly the fields Mezzanine's card parser keeps on
- * `cards.save`: { id, name, keys, content, enabled, priority, constant }.
+ * Serialize one entry to exactly the fields Mezzanine keeps: { id, name,
+ * keys, content, enabled, priority, constant } — the card parser's kept
+ * fields and the standalone lorebook entry shape are the same.
  */
-export function serializeEntry(entry: LorebookEntry): Record<string, unknown> {
+export function serializeEntry(entry: LorebookEntry): LorebookEntryData {
   return {
     id: entry.id,
     name: entry.name,

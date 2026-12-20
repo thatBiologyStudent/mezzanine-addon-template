@@ -2,13 +2,14 @@
   "$schema": "./manifest.schema.json",
   "id": "io.github.thatbiologystudent.worldinfodrawer",
   "name": "World Info Drawer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "apiVersion": 2,
+  "minMezzanine": "0.10.0",
   "author": "thatBiologyStudent (port); original: LenAnderson & Lazuli",
-  "description": "Port of the SillyTavern World Info Drawer extension: browse every card lorebook in one place and edit entries (name, keys, content, enabled, constant, priority).",
+  "description": "Port of the SillyTavern World Info Drawer extension: browse every card lorebook and standalone lorebook in one place and edit entries (name, keys, content, enabled, constant, priority).",
   "icon": "icon.png",
   "entry": "index.html",
-  "permissions": ["cards.read", "cards.write"],
+  "permissions": ["cards.read", "cards.write", "lorebooks.read", "lorebooks.write"],
   "network": [],
   "settings": [
     {

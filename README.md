@@ -213,8 +213,9 @@ extension [World Info Drawer](https://github.com/lazuli-s/SillyTavern-WorldInfoD
 repo carries a license; published with full attribution, taken down on
 request). It is the reference implementation for the porting guide
 [`docs/porting-from-sillytavern.md`](docs/porting-from-sillytavern.md): a book
-browser over every card's lorebook, an entry editor, an entry-manager table,
-folders, tags and sorting — built entirely on `mz.cards.*` and `mz.storage`.
+browser over every card's lorebook and the standalone lorebooks, an entry
+editor, an entry-manager table, folders, tags and sorting — built on
+`mz.cards.*`, `mz.lorebooks.*` and `mz.storage`.
 
 ```sh
 cp examples/world-info-drawer/manifest.json manifest.json
@@ -224,10 +225,11 @@ rm -rf src && cp -r examples/world-info-drawer/src src
 npm run build && npm run pack
 ```
 
-A ready-built package is attached to the [`wid-v0.1.0` release](https://github.com/thatBiologyStudent/mezzanine-addon-template/releases):
-download `io.github.thatbiologystudent.worldinfodrawer-0.1.0.mzaddon` and
+A ready-built package is attached to the [`wid-v0.2.0` release](https://github.com/thatBiologyStudent/mezzanine-addon-template/releases):
+download `io.github.thatbiologystudent.worldinfodrawer-0.2.0.mzaddon` and
 install it via **Settings → Addons → Install from file…** (it is also listed
-in Mezzanine's Discover catalog). See the example's own
+in Mezzanine's Discover catalog; requires Mezzanine 0.10.0+ for the
+standalone-lorebooks API). See the example's own
 [README](examples/world-info-drawer/README.md) for restore instructions and
 the list of SillyTavern features that have no Mezzanine equivalent.
 

@@ -38,6 +38,10 @@ import type {
   ImageUpscaleResult,
   LLMMessage,
   LlmChatResult,
+  LorebookEntryData,
+  LorebookSummary,
+  LorebooksGetResult,
+  LorebooksSaveResult,
   MemoryEntry,
   Mezzanine,
   NetFetchResult,
@@ -72,6 +76,15 @@ interface MockChat {
   title: string;
   npcs: MockImageEntry[];
   locations: MockImageEntry[];
+}
+
+/** A standalone lorebook in the mock host's memory. */
+interface MockLorebook {
+  id: string;
+  name: string;
+  description: string;
+  entries: LorebookEntryData[];
+  updatedAt: number;
 }
 
 interface MockCard {
@@ -224,6 +237,56 @@ function demoCards(): MockCard[] {
           name: 'Salt Wharf',
           description: 'Rotten planks and crates that are always one tide early.',
           image: svgPortrait('Wharf'),
+        },
+      ],
+    },
+  ];
+}
+
+/** Demo standalone lorebooks so the World Info Drawer lists them in standalone mode. */
+function demoLorebooks(): MockLorebook[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'demo-lorebook-harbour',
+      name: 'Harbour lore',
+      description: 'Standalone lorebook for The Glass Harbour setting, shared across chats.',
+      updatedAt: now,
+      entries: [
+        {
+          id: 'lb-entry-tide',
+          name: 'The wrong tide',
+          keys: ['tide', 'wrong tide'],
+          content: 'The tide has come in wrong since the lighthouse lens broke.',
+          enabled: true,
+          constant: false,
+          priority: 10,
+        },
+        {
+          id: 'lb-entry-bell',
+          name: 'Thirteen bells',
+          keys: ['bell', 'thirteen'],
+          content: 'The harbour bell rings thirteen times; nobody will say why.',
+          enabled: true,
+          constant: true,
+          priority: 5,
+        },
+      ],
+    },
+    {
+      id: 'demo-lorebook-mira',
+      name: "Mira's network",
+      description: "Standalone lorebook of Mira Vale's contacts and favours.",
+      updatedAt: now,
+      entries: [
+        {
+          id: 'lb-entry-favour',
+          name: 'Favours',
+          keys: ['favour'],
+          content: 'Mira collects favours and calls them in at the worst possible times.',
+          enabled: true,
+          constant: false,
+          priority: 10,
         },
       ],
     },
@@ -467,6 +530,7 @@ export interface MockMezzanine extends Mezzanine {
 export function createMockHost(): MockMezzanine {
   const cards = demoCards();
   const chats = demoChats();
+  const lorebooks = demoLorebooks();
   const storagePrefix = 'mezzanine-mock:';
   const blobPrefix = 'mezzanine-mock-blob:';
   /** localStorage is small; bigger blobs stay in memory only. */
@@ -706,6 +770,49 @@ export function createMockHost(): MockMezzanine {
         target.image = params.image;
         found.updatedAt = Date.now();
         return { ok: true };
+      },
+    },
+
+    lorebooks: {
+      list: async (): Promise<LorebookSummary[]> => {
+        log('lorebooks.list', {});
+        return lorebooks.map((b) => ({
+          id: b.id,
+          name: b.name,
+          description: b.description,
+          entryCount: b.entries.length,
+          updatedAt: b.updatedAt,
+        }));
+      },
+      get: async (id): Promise<LorebooksGetResult> => {
+        log('lorebooks.get', { id });
+        const found = lorebooks.find((b) => b.id === id);
+        if (!found) throw notFound('Lorebook');
+        return {
+          id: found.id,
+          book: { name: found.name, description: found.description, entries: found.entries },
+        };
+      },
+      save: async (params): Promise<LorebooksSaveResult> => {
+        log('lorebooks.save', { id: params.id, book: params.book });
+        if (params.id) {
+          const existing = lorebooks.find((b) => b.id === params.id);
+          if (!existing) throw notFound('Lorebook');
+          existing.name = params.book.name;
+          existing.description = params.book.description;
+          existing.entries = params.book.entries;
+          existing.updatedAt = Date.now();
+          return { id: existing.id, created: false };
+        }
+        const book: MockLorebook = {
+          id: `demo-lorebook-${++seq}`,
+          name: params.book.name,
+          description: params.book.description,
+          entries: params.book.entries,
+          updatedAt: Date.now(),
+        };
+        lorebooks.push(book);
+        return { id: book.id, created: true };
       },
     },
 

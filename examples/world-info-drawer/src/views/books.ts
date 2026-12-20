@@ -31,7 +31,7 @@ export function renderBookList(app: App): void {
     note.className = 'wid-note';
     note.style.padding = '16px 8px';
     note.textContent = app.books.length === 0
-      ? 'No cards with lorebook entries found. Cards need a character_book with at least one entry.'
+      ? 'No books found. Cards need a character_book with entries; standalone lorebooks come from mz.lorebooks.'
       : 'No books match your search.';
     list.append(note);
   } else if (app.folders.folders.length > 0) {
@@ -111,6 +111,12 @@ function bookRow(app: App, book: Book): HTMLElement {
   const name = document.createElement('div');
   name.className = 'book-name';
   name.append(document.createTextNode(book.cardName));
+  if (book.source === 'lorebook') {
+    const badge = document.createElement('span');
+    badge.className = 'wid-badge';
+    badge.textContent = 'standalone';
+    name.append(badge);
+  }
   if (book.dirty) {
     const dot = document.createElement('span');
     dot.className = 'dirty-dot';
@@ -217,7 +223,9 @@ function entriesSection(app: App, book: Book): HTMLElement {
     note.style.padding = '8px';
     note.textContent =
       book.entries.length === 0
-        ? 'No entries yet. "Add entry" creates this card\'s lorebook when you save.'
+        ? book.source === 'card'
+          ? 'No entries yet. "Add entry" creates this card\'s lorebook when you save.'
+          : 'No entries yet. "Add entry" adds to this lorebook when you save.'
         : 'No entries match the tag filter.';
     entryList.append(note);
   }

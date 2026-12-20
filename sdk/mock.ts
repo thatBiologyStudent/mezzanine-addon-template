@@ -38,6 +38,10 @@ import type {
   ImageUpscaleResult,
   LLMMessage,
   LlmChatResult,
+  LorebookEntryData,
+  LorebookSummary,
+  LorebooksGetResult,
+  LorebooksSaveResult,
   MemoryEntry,
   Mezzanine,
   NetFetchResult,
@@ -72,6 +76,15 @@ interface MockChat {
   title: string;
   npcs: MockImageEntry[];
   locations: MockImageEntry[];
+}
+
+/** A standalone lorebook in the mock host's memory. */
+interface MockLorebook {
+  id: string;
+  name: string;
+  description: string;
+  entries: LorebookEntryData[];
+  updatedAt: number;
 }
 
 interface MockCard {
@@ -399,6 +412,9 @@ export interface MockMezzanine extends Mezzanine {
 export function createMockHost(): MockMezzanine {
   const cards = demoCards();
   const chats = demoChats();
+  // Standalone lorebooks start empty in the stock template; the World Info
+  // Drawer example's mock (examples/world-info-drawer/sdk/mock.ts) seeds some.
+  const lorebooks: MockLorebook[] = [];
   const storagePrefix = 'mezzanine-mock:';
   const blobPrefix = 'mezzanine-mock-blob:';
   /** localStorage is small; bigger blobs stay in memory only. */
@@ -638,6 +654,49 @@ export function createMockHost(): MockMezzanine {
         target.image = params.image;
         found.updatedAt = Date.now();
         return { ok: true };
+      },
+    },
+
+    lorebooks: {
+      list: async (): Promise<LorebookSummary[]> => {
+        log('lorebooks.list', {});
+        return lorebooks.map((b) => ({
+          id: b.id,
+          name: b.name,
+          description: b.description,
+          entryCount: b.entries.length,
+          updatedAt: b.updatedAt,
+        }));
+      },
+      get: async (id): Promise<LorebooksGetResult> => {
+        log('lorebooks.get', { id });
+        const found = lorebooks.find((b) => b.id === id);
+        if (!found) throw notFound('Lorebook');
+        return {
+          id: found.id,
+          book: { name: found.name, description: found.description, entries: found.entries },
+        };
+      },
+      save: async (params): Promise<LorebooksSaveResult> => {
+        log('lorebooks.save', { id: params.id, book: params.book });
+        if (params.id) {
+          const existing = lorebooks.find((b) => b.id === params.id);
+          if (!existing) throw notFound('Lorebook');
+          existing.name = params.book.name;
+          existing.description = params.book.description;
+          existing.entries = params.book.entries;
+          existing.updatedAt = Date.now();
+          return { id: existing.id, created: false };
+        }
+        const book: MockLorebook = {
+          id: `demo-lorebook-${++seq}`,
+          name: params.book.name,
+          description: params.book.description,
+          entries: params.book.entries,
+          updatedAt: Date.now(),
+        };
+        lorebooks.push(book);
+        return { id: book.id, created: true };
       },
     },
 

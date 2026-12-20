@@ -45,7 +45,7 @@ export interface Folder {
 
 export interface FoldersState {
   folders: Folder[];
-  /** cardId -> folder id */
+  /** Book key (card id or standalone lorebook id) -> folder id */
   assignment: Record<string, string>;
 }
 
@@ -59,7 +59,7 @@ export interface TagDef {
 
 export interface TagsState {
   definitions: TagDef[];
-  /** cardId -> entryId -> tag ids */
+  /** Book key (card id or lorebook id) -> entryId -> tag ids */
   assignments: Record<string, Record<string, string[]>>;
 }
 

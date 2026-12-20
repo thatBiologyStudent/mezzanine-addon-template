@@ -52,7 +52,10 @@ export function renderManager(app: App): void {
     addScopeOption(`folder:${folder.id}`, `Folder: ${folder.name}`);
   }
   for (const book of app.books) {
-    addScopeOption(`book:${book.cardId}`, `Book: ${book.cardName}`);
+    addScopeOption(
+      `book:${book.cardId}`,
+      `Book: ${book.cardName}${book.source === 'lorebook' ? ' (standalone)' : ''}`
+    );
   }
   scopeSelect.value = app.ui.managerScope;
   if (scopeSelect.value !== app.ui.managerScope) scopeSelect.value = 'all';
