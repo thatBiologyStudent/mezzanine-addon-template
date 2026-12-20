@@ -23,6 +23,7 @@ To run it inside Mezzanine: **Settings → Addons → Developer**, enter `http:/
 - `src/` — the example app.
 - `manifest.json` — the addon manifest (validated by `npm run check` against the same rules as Mezzanine's Rust validator).
 - `scripts/pack.mjs` — zips `dist/` into `release/<id>-<version>.mzaddon`.
+- `docs/porting-from-sillytavern.md` — step-by-step guide for porting a SillyTavern extension to a Mezzanine addon (World Info Drawer as the case study).
 
 ## API v2: tools, image editing, blobs
 
@@ -203,6 +204,31 @@ number setting `max_words` (50–400, default 150); the handler reads it from
 `input.settings` and returns `{ summary }`. There is no separate build for the
 example — when you are done, restore the template's own `manifest.json` and
 `src/main.ts` (or keep the example as your starting point).
+
+## Example: World Info Drawer (a ported SillyTavern extension)
+
+`examples/world-info-drawer/` is a proof-of-concept **port of the SillyTavern
+extension [World Info Drawer](https://github.com/lazuli-s/SillyTavern-WorldInfoDrawer)**
+(originally by LenAnderson, forked and extended by Lazuli — neither original
+repo carries a license; published with full attribution, taken down on
+request). It is the reference implementation for the porting guide
+[`docs/porting-from-sillytavern.md`](docs/porting-from-sillytavern.md): a book
+browser over every card's lorebook, an entry editor, an entry-manager table,
+folders, tags and sorting — built entirely on `mz.cards.*` and `mz.storage`.
+
+```sh
+cp examples/world-info-drawer/manifest.json manifest.json
+cp examples/world-info-drawer/index.html index.html
+cp examples/world-info-drawer/sdk/mock.ts sdk/mock.ts
+rm -rf src && cp -r examples/world-info-drawer/src src
+npm run build && npm run pack
+```
+
+A ready-built package is attached to the [`wid-v0.1.0` release](https://github.com/thatBiologyStudent/mezzanine-addon-template/releases):
+download `io.github.thatbiologystudent.worldinfodrawer-0.1.0.mzaddon` and
+install it via **Settings → Addons → Install from file…**. See the example's
+own [README](examples/world-info-drawer/README.md) for restore instructions
+and the list of SillyTavern features that have no Mezzanine equivalent.
 
 ## Release
 

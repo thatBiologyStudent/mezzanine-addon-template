@@ -1,0 +1,41 @@
+{
+  "$schema": "./manifest.schema.json",
+  "id": "io.github.thatbiologystudent.worldinfodrawer",
+  "name": "World Info Drawer",
+  "version": "0.1.0",
+  "apiVersion": 2,
+  "author": "thatBiologyStudent (port); original: LenAnderson & Lazuli",
+  "description": "Port of the SillyTavern World Info Drawer extension: browse every card lorebook in one place and edit entries (name, keys, content, enabled, constant, priority).",
+  "icon": "icon.png",
+  "entry": "index.html",
+  "permissions": ["cards.read", "cards.write"],
+  "network": [],
+  "settings": [
+    {
+      "id": "globalSort",
+      "label": "Default entry sort",
+      "help": "How entries are ordered in each book, unless a book overrides it.",
+      "type": "select",
+      "options": [
+        { "value": "order", "label": "Book order (as stored)" },
+        { "value": "name", "label": "Name (A-Z)" },
+        { "value": "recent", "label": "Recently updated" }
+      ],
+      "default": "order",
+      "section": "World Info Drawer"
+    },
+    {
+      "id": "confirmBeforeDelete",
+      "label": "Confirm before deleting entries",
+      "type": "boolean",
+      "default": true,
+      "section": "World Info Drawer"
+    }
+  ],
+  "contributes": {
+    "page": { "title": "World Info Drawer" },
+    "cardActions": [
+      { "id": "open-lorebook", "label": "Edit lorebook", "kinds": ["character", "world"] }
+    ]
+  }
+}
