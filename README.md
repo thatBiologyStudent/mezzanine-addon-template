@@ -226,9 +226,18 @@ npm run build && npm run pack
 
 A ready-built package is attached to the [`wid-v0.1.0` release](https://github.com/thatBiologyStudent/mezzanine-addon-template/releases):
 download `io.github.thatbiologystudent.worldinfodrawer-0.1.0.mzaddon` and
-install it via **Settings → Addons → Install from file…**. See the example's
-own [README](examples/world-info-drawer/README.md) for restore instructions
-and the list of SillyTavern features that have no Mezzanine equivalent.
+install it via **Settings → Addons → Install from file…** (it is also listed
+in Mezzanine's Discover catalog). See the example's own
+[README](examples/world-info-drawer/README.md) for restore instructions and
+the list of SillyTavern features that have no Mezzanine equivalent.
+
+> **Maintainer note:** do not push `v*` tags on this repo. The World Info
+> Drawer entry in the Mezzanine repo's `catalog.json` points here, and the
+> workflow below packs the root example — a `v*` release would become the
+> newest `.mzaddon` release and Discover installs / WID update checks would
+> resolve to the wrong addon. Re-point the catalog entry first if a `v*`
+> release is ever needed (see "Maintainer notes" in the Mezzanine repo's
+> `docs/addons/catalog.md`).
 
 ## Release
 
